@@ -1,0 +1,12 @@
+version: '3.8'
+
+services:
+  batfish:
+    image: batfish/all-in-one:latest
+    container_name: batfish_digital_twin
+    ports:
+      - "9997:9997"
+      - "9996:9996"
+    restart: unless-stopped
+    environment:
+      - BATFISH_LOG_LEVEL=INFO

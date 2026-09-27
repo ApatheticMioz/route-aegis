@@ -1,0 +1,13 @@
+# Git line ending normalization
+* text=auto eol=lf
+
+# Explicit binary file overrides
+*.pdf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.zip binary
+*.tar.gz binary
+*.bz2 binary
+*.mrt binary
