@@ -1,4 +1,4 @@
-# Internet-Scale BGP Reliability: Conformal Anomaly Gating & Batfish-Verified Agentic Triage
+# RouteAegis: Conformal Anomaly Gating & Batfish-Verified Agentic BGP Triage
 
 **FAST-NUCES (Islamabad) · Department of Data Science · Fall 2026**  
 **Authors:** Muhammad Abdullah Ali (23i-2523) | Muddassir Asghar (23i-2577)  
