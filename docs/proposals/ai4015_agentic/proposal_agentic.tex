@@ -1,0 +1,236 @@
+\documentclass[11pt,a4paper]{article}
+
+% --- Core Geometry and Layout (Optimized for 6-8 Page Academic Proposals) ---
+\usepackage[top=2.0cm,bottom=2.0cm,left=2.0cm,right=2.0cm]{geometry}
+\usepackage{setspace}
+\setstretch{1.04} % Tight, highly legible academic line pitch
+
+% --- Typography and Font ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usepackage{microtype}
+
+% --- Math and Symbols ---
+\usepackage{amsmath,amssymb,amsfonts}
+
+% --- Tables and Floats ---
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{makecell}
+\usepackage{caption}
+\captionsetup[table]{skip=4pt,font=small,labelfont=bf}
+
+% --- Lists and Section Spacing ---
+\usepackage{enumitem}
+\setlist{itemsep=1pt,topsep=2pt,parsep=0pt,partopsep=0pt,leftmargin=1.5em}
+
+\usepackage{titlesec}
+\titleformat{\section}{\large\bfseries}{\thesection.}{0.4em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.4em}{}
+\titleformat{\subsubsection}{\small\bfseries}{\thesubsubsection}{0.4em}{}
+\titlespacing*{\section}{0pt}{7pt}{2pt}
+\titlespacing*{\subsection}{0pt}{5pt}{1pt}
+\titlespacing*{\subsubsection}{0pt}{4pt}{1pt}
+
+% --- Prevent Widows, Orphans & Hyphenation Glitches ---
+\widowpenalty=10000
+\clubpenalty=10000
+\raggedbottom
+
+% --- Colors and Links ---
+\usepackage{xcolor}
+\definecolor{navyblue}{RGB}{0,32,96}
+\definecolor{linkblue}{RGB}{15,65,130}
+
+\usepackage[
+    colorlinks=true,
+    linkcolor=navyblue,
+    citecolor=linkblue,
+    urlcolor=linkblue,
+    pdfauthor={M. Abdullah Ali, Muddassir Asghar},
+    pdftitle={Closed-Loop Network Incident Triage and Safe Remediation via Tool-Augmented Autonomous Agents and Digital-Twin Verification}
+]{hyperref}
+\usepackage{cite}
+
+% Renumber references to align with formal assignment section outline and compact spacing
+\renewcommand{\refname}{13. References}
+\let\oldthebibliography\thebibliography
+\renewcommand{\thebibliography}[1]{%
+  \oldthebibliography{#1}%
+  \setlength{\itemsep}{1.5pt}%
+  \setlength{\parskip}{0pt}%
+  \small
+}
+
+% --- Title and Author Block ---
+\title{\vspace{-1.2cm}
+    \textbf{\Large Closed-Loop Network Incident Triage and Safe Remediation via Tool-Augmented Autonomous Agents and Digital-Twin Verification}\\[0.25em]
+    \large\textit{A Verifiable Autonomous Agent Architecture for Internet Routing Incident Investigation, Sandboxed Policy Synthesis, and Bounded Self-Repair}\\[0.3em]
+    \normalsize\textsc{Course Project Research Proposal: Agentic AI (AI 4015)}
+}
+
+\author{
+    \textbf{M. Abdullah Ali} \quad (23i-2523) \qquad 
+    \textbf{Muddassir Asghar} \quad (23i-2577) \\[0.3em]
+    \normalsize Department of Data Science, School of Computing \\
+    \normalsize National University of Computer and Emerging Sciences (FAST-NUCES), Islamabad, Pakistan \\[0.2em]
+    \small \textbf{Course:} Agentic AI (AI 4015) \quad|\quad \textbf{Term:} Fall 2026
+}
+\date{\small \today}
+
+\begin{document}
+
+\maketitle
+\thispagestyle{empty}
+\vspace{-0.6cm}
+
+\begin{abstract}
+\noindent Autonomous Network Operations (AIOps/NetOps) promises to revolutionize telecommunication infrastructure by automating incident response in mission-critical networks. While Large Language Model (LLM) agents possess remarkable multi-step reasoning capabilities, deploying unconstrained generative models to manage production network control planes introduces catastrophic operational vulnerabilities. Unbounded generative agents hallucinate non-existent configuration syntaxes, misjudge subtle policy dependencies (where recent ICSE benchmarks show raw LLMs achieve an F1-score of only $\sim 0.3$), and risk emitting faulty router commands that blackhole customer traffic, induce routing loops, or trigger cascading internet outages. Furthermore, streaming high-throughput telemetry continuously into frontier language models incurs prohibitive monetary costs and context window exhaustion. This research introduces a closed-loop, verifiable autonomous agent framework designed for safe incident investigation and configuration remediation in internet-scale networks. The architecture is governed by three formal operational safeguards: (i) zero-token event gating that awakens the agent only upon receiving statistically calibrated anomaly signals, (ii) multi-source deterministic grounding across heterogeneous public network APIs (RPKI validators, PeeringDB registries, and distributed looking glasses), and (iii) a pre-commit digital-twin verification sandbox (Batfish) that models candidate policy changes offline. If simulation reveals reachability violations or routing loops, execution tracebacks are redirected into the agent for bounded, iterative self-repair ($K \le 3$). Evaluated against a public benchmark of 232 real-world BGP routing incidents, this work establishes the first verifiable, end-to-end autonomous triage and remediation architecture for internet infrastructure.
+\end{abstract}
+
+\vspace{0.2em}
+\noindent \textbf{Keywords:} Autonomous Agents, Tool-Augmented Grounding, Network Digital Twins, Batfish, Control Plane Remediation, Self-Repair Loops.
+
+\vspace{0.4em}
+\hrule
+\vspace{0.5em}
+
+\section{Introduction and Background}
+Modern internet communications depend on thousands of interconnected Autonomous Systems (ASes) exchanging routing announcements via the Border Gateway Protocol (BGP). When major routing disruptions occur—such as accidental customer route leaks or malicious prefix hijacks—human Tier-2 Network Operations Center (NOC) engineers face severe cognitive strain. Diagnosing an active incident requires an engineer to manually execute disparate queries across cryptographic Route Origin Authorization (ROA) validators, peering registry databases (PeeringDB), and distributed looking glass collectors (RIPEstat, RouteViews). After cross-referencing these out-of-band facts to classify the root cause, the operator must carefully author complex vendor-specific configuration patches (e.g., Cisco IOS-XR route-maps or Juniper JunOS community filters) to quarantine the invalid path without dropping legitimate customer traffic.
+
+The advent of autonomous Large Language Model (LLM) agents equipped with dynamic tool calling presents an unprecedented opportunity to automate this incident response lifecycle. Rather than serving as passive conversational assistants, modern agentic systems can autonomously perceive external environments, formulate multi-step diagnostic plans, execute tool calls, and synthesize complex interventions.
+
+However, transitioning autonomous agents from experimental sandboxes to production internet control planes exposes a profound safety barrier. Unconstrained generative models are non-deterministic and prone to factual hallucinations. In the domain of network configuration, even a minor syntactic error or inverted community-matching logic in a routing policy can instantly disconnect entire regional networks. 
+
+\section{Research Problem}
+The safe deployment of agentic AI in network operations is fundamentally constrained by three unresolved operational challenges:
+\begin{enumerate}[label=(\roman*)]
+    \item \textbf{Continuous Ingestion Cost and Context Exhaustion:} High-speed network interfaces observe billions of telemetry messages daily. Continuously streaming uncurated telemetry into an LLM context window burns millions of tokens on benign traffic flaps, making continuous agentic monitoring economically impossible.
+    \item \textbf{Configuration Incompetence and Hallucination Hazards:} Recent empirical studies in software engineering, notably \textit{Ciri} \cite{ciri2025icse}, prove that raw LLMs achieve an F1-score of only $\sim 0.3$ when evaluating complex configuration dependencies and version-specific constraints. BGP routing policies are deeply dependency-driven (relying on exact sequence ordering, prefix-list masks, and local-preference priorities). An unverified agent synthesizing router configurations will inevitably generate flawed policy filters.
+    \item \textbf{Absence of Machine-Checkable Safety Gates:} Existing NetOps agent prototypes (e.g., \textit{NIKA} \cite{nika2025conext}) operate primarily in open-loop diagnostic modes. In the rare cases where mitigation is attempted, generated configurations are emitted directly to operators or simulated environments without pre-execution formal invariant verification or automated self-repair.
+\end{enumerate}
+
+\section{Research Gap}
+While recent literature explores LLMs for offline incident explanation (e.g., \textit{RouteLLM} \cite{routellm2026}) and network troubleshooting benchmarks (e.g., \textit{NIKA} \cite{nika2025conext}), \textbf{no existing framework unifies event-gated activation, deterministic multi-source tool grounding, and pre-commit digital-twin verification with closed-loop self-repair into an autonomous network remediation system}.
+
+Specifically:
+\begin{itemize}
+    \item \textit{RouteLLM} \cite{routellm2026} fine-tunes open models on BGP discussions to classify incidents offline, but lacks execution capabilities, possesses no tool integrations to fetch live ground truth, and cannot synthesize router configurations.
+    \item Industrial architectures (such as Alibaba's \textit{XiHe} or \textit{AliYANG}) demonstrate the feasibility of multi-agent root-causing, but remain proprietary closed-source systems without publicly reproducible safety contracts.
+    \item Static network simulators (e.g., \textit{Batfish} \cite{foidl2020batfish}) verify configuration correctness, but historically lack an autonomous synthesis agent capable of translating validation failure tracebacks into corrected policies.
+\end{itemize}
+The synthesis of an autonomous agent that drafts, simulates, reflects, and repairs vendor-compliant network policies prior to human approval remains an open research frontier.
+
+\section{Research Questions (RQs)}
+This research investigates four foundational questions in agentic systems:
+\begin{itemize}
+    \item \textbf{RQ1 (Attribution Fidelity):} Can an autonomous agent grounded in deterministic tools (RPKI, PeeringDB, Looking Glasses) achieve $>90\%$ macro-F1 in distinguishing malicious hijacks from accidental leaks across real-world historical incidents?
+    \item \textbf{RQ2 (Self-Repair Convergence):} Under what conditions and within what retry budget ($K \le 3$) does a pre-commit digital-twin verification gate (Batfish) enable an agent to self-correct invalid routing configurations?
+    \item \textbf{RQ3 (Blast-Radius Minimization):} Does digital-twin-verified policy synthesis significantly reduce the collateral blast radius (unintended traffic loss) compared to unverified first-pass agent outputs?
+    \item \textbf{RQ4 (Token and Compute Efficiency):} How does an event-gated wakeup architecture compare to continuous monitoring baselines in terms of cumulative token expenditure and operational cost?
+\end{itemize}
+
+\section{Research Objectives}
+To address these RQs, this project pursues four concrete system objectives:
+\begin{enumerate}
+    \item Architect an asynchronous, event-driven agent harness that awakens only upon receiving an upstream calibrated `AlertEnvelope` JSON event.
+    \item Implement a deterministic tool registry integrating the Cloudflare/RIPE RPKI API, PeeringDB REST API, and RIPEstat looking glass endpoints.
+    \item Integrate the \textit{Batfish} digital-twin verification engine to validate candidate Cisco and Juniper routing policies against loop-freedom and customer reachability invariants.
+    \item Construct a closed-loop reflection harness where Batfish error tracebacks are parsed into structured feedback, driving bounded iterative self-repair ($K \le 3$).
+\end{enumerate}
+
+\section{Literature Review}
+Research in AI-driven network operations has evolved through three paradigms:
+
+\subsection{Passive Conversational NetOps}
+Initial applications of generative AI in networking relied on generic conversational LLMs prompted with router configuration files or alert snippets. These systems suffered from severe hallucinations, confusing vendor syntax (e.g., Cisco IOS vs. Juniper JunOS) and proposing syntactically plausible but logically catastrophic commands. Furthermore, because models lacked external grounding, they could not verify whether an announced prefix was legitimate.
+
+\subsection{Tool-Augmented Diagnostic Agents}
+The paradigm shifted toward tool-augmented agents using frameworks like ReAct. Recent benchmarks, such as \textit{NIKA} \cite{nika2025conext}, standardise troubleshooting tasks by providing agents with simulated terminal and metric inspection tools. Similarly, \textit{RouteLLM} \cite{routellm2026} established the utility of LLMs in parsing network telemetry, curating a milestone dataset of 232 confirmed routing incidents. However, these systems focus almost exclusively on diagnosis, terminating once an incident explanation is generated rather than synthesizing executable remediation.
+
+\subsection{Formal Sandboxing and Digital Twins}
+To guarantee safety in production networks, formal verification engines like \textit{Batfish} \cite{foidl2020batfish} build behavioral digital twins from router configurations, verifying control-plane reachability and data-plane invariants. Concurrently, software engineering studies like \textit{Ciri} \cite{ciri2025icse} demonstrate that automated verification gates are mandatory to compensate for LLM deficiencies in complex configuration dependencies. Our research merges tool-augmented agents with Batfish digital twins, establishing a closed-loop repair cycle.
+
+\section{Literature Review Comparison Table}
+\begin{table*}[t]
+\centering
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lcp{4.0cm}p{3.5cm}p{4.2cm}@{}}
+\toprule
+\textbf{Framework / System} & \textbf{Year / Venue} & \textbf{Autonomy Mechanism} & \textbf{Grounding / Tools} & \textbf{Verification / Safety Gate} \\
+\midrule
+\textbf{Ciri} \cite{ciri2025icse} & 2025 (ICSE) & Few-shot prompt validator & Static code/config parser & Syntax check only; no dynamic network simulation. \\
+\textbf{NIKA} \cite{nika2025conext} & 2025 (CoNEXT NGNO) & ReAct troubleshooting agent & CLI commands, ping/traceroute & Open-loop arena; no pre-commit digital-twin verification. \\
+\textbf{RouteLLM} \cite{routellm2026} & 2026 (arXiv) & Fine-tuned domain LLM & Historical thread retrieval & Classification only; zero execution or remediation tools. \\
+\textbf{Batfish} \cite{foidl2020batfish} & 2020 (STVR) & Static control-plane simulator & None (Pure verification engine) & Validates invariants, but lacks autonomous repair synthesis. \\
+\midrule
+\textbf{Our Framework} & \textbf{2026 (AI 4015)} & \textbf{Event-Gated Triage Agent + Self-Repair} & \textbf{RPKI + PeeringDB + Looking Glass} & \textbf{Closed-loop Batfish pre-commit digital-twin verification ($K \le 3$).} \\
+\bottomrule
+\end{tabular*}
+\caption{Systematic comparison of autonomous network operations and verification systems.}
+\label{tab:agent_comparison}
+\end{table*}
+
+\section{Proposed Research Methodology}
+
+\subsection{Agent Architecture and Execution Flow}
+The framework operates as a stateful, event-gated autonomous harness structured into three operational phases:
+\begin{enumerate}
+    \item \textbf{Phase 1: Event-Gated Inception:} The agent remains completely dormant, consuming zero tokens on routine network traffic. It is awakened exclusively when an upstream calibrated `AlertEnvelope` arrives containing a target prefix, anomalous AS-path, and conformal confidence score.
+    \item \textbf{Phase 2: Multi-Source Evidence Gathering:} Upon waking, the agent dynamically invokes deterministic tools across public internet infrastructure:
+    \begin{itemize}
+        \item \texttt{query\_rpki\_validator(prefix, origin\_as)}: Verifies cryptographic validity (Valid, Invalid, NotFound).
+        \item \texttt{query\_peeringdb(asn\_a, asn\_b)}: Queries commercial interconnection intent and mutual peering presence at shared Internet Exchange Points (IXPs).
+        \item \texttt{query\_looking\_glass(prefix)}: Measures global propagation radius across distributed route collectors.
+    \end{itemize}
+    The agent synthesizes these facts into an evidence graph, categorizing the event into a formal taxonomy (Sub-prefix Hijack, Exact-prefix Hijack, Accidental Leak, or Benign Traffic Engineering).
+    \item \textbf{Phase 3: Pre-Commit Simulation and Bounded Self-Repair:} The agent drafts candidate vendor-specific policy configurations (e.g., Cisco IOS-XR route-maps or Juniper prefix-lists). Crucially, the candidate configuration is never emitted directly. Instead, it is mounted into a local \textit{Batfish} digital twin simulating an ISP border topology.
+\end{enumerate}
+
+\subsection{The Batfish Reflection and Self-Repair Loop}
+Let $\mathcal{C}_0$ denote the baseline network configuration snapshot and $\Delta \mathcal{C}_k$ denote the candidate policy synthesized at iteration $k \in \{1, \dots, K\}$. Batfish computes the invariant verification predicate:
+\begin{equation}
+    \mathcal{V}(\mathcal{C}_0 \oplus \Delta \mathcal{C}_k) = \text{ReachabilityPreserved}(\mathcal{T}_{\text{legit}}) \land \text{LoopFree}() \land \text{Isolates}(\text{Path}_{\text{rogue}})
+\end{equation}
+If $\mathcal{V} = \text{True}$, the policy is certified safe and forwarded to the human-in-the-loop approval gate. If $\mathcal{V} = \text{False}$, Batfish extracts a structured error digest $\mathcal{E}_k$ detailing dropped legitimate flows or routing loops. The agent receives $\mathcal{E}_k$ as execution feedback, reflects on the structural cause of the failure, and synthesizes a repaired configuration $\Delta \mathcal{C}_{k+1}$. The loop terminates upon success or when reaching the budget limit ($K = 3$).
+
+\section{Data Source, Benchmarks, and Data Collection}
+Evaluation is anchored on authoritative, reproducible public datasets:
+\begin{itemize}
+    \item \textbf{The RouteLLM 232-Incident Benchmark \cite{routellm2026}:} 232 verified real-world BGP routing incidents extracted from NANOG and AusNOG operator archives.
+    \item \textbf{Synthetic Network Topologies:} Standardized enterprise multi-homed edge and tier-2 ISP transit topologies modeled in Batfish, complete with active BGP peering sessions, route-reflectors, and interior gateway protocols (OSPF).
+    \item \textbf{Live Public Network APIs:} Real-time query execution against the Cloudflare RPKI GraphQL service, PeeringDB REST API, and RIPEstat RIS looking glass endpoints.
+\end{itemize}
+
+\section{Evaluation Plan and Analytical Metrics}
+System performance will be evaluated across four primary metrics:
+\begin{enumerate}
+    \item \textbf{Attribution Accuracy:} Macro-averaged Precision, Recall, and F1-score across incident categories (Hijack, Leak, Path Poisoning, Benign Shift) benchmarked against ungrounded LLMs.
+    \item \textbf{Self-Repair Convergence Rate:}
+    \begin{equation}
+        \text{PassRate}(k) = \frac{\sum_{i=1}^N \mathbb{I}(\text{Incident}_i \text{ passed by iteration } k)}{N}, \quad k \in \{1, 2, 3\}
+    \end{equation}
+    measuring first-pass correctness versus repaired configuration correctness.
+    \item \textbf{Collateral Blast Radius:} Percentage of legitimate background customer prefixes adversely impacted or blackholed by the generated policy filters.
+    \item \textbf{Token and Compute Efficiency:} Total prompt, completion, and tool-call tokens consumed per resolved incident under event-gated operation compared to continuous streaming baselines.
+\end{enumerate}
+
+\section{Expected Outcomes}
+\begin{itemize}
+    \item A fully open-source, verifiable autonomous agent package (\texttt{agentic\_triage}) featuring tool registries for RPKI/PeeringDB and pre-commit Batfish verification.
+    \item Empirical demonstration that pre-commit digital-twin verification increases configuration correctness from $<40\%$ (first-pass) to $>90\%$ (after $K \le 3$ repair iterations).
+    \item A publication-ready research manuscript targeted at leading AIOps and systems venues (e.g., IEEE TNSM or ACM CoNEXT).
+\end{itemize}
+
+\section{Significance of the Research}
+By combining tool-based evidence gathering with digital-twin formal verification and iterative self-repair, this research transforms LLMs from hazardous, unconstrained text generators into trustworthy, verified operational partners for mission-critical internet infrastructure.
+
+% --- References ---
+\bibliographystyle{IEEEtran}
+\bibliography{../references}
+
+\end{document}

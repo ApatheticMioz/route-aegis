@@ -1,0 +1,243 @@
+\documentclass[11pt,a4paper]{article}
+
+% --- Core Geometry and Layout (Optimized for 6-8 Page Academic Proposals) ---
+\usepackage[top=2.0cm,bottom=2.0cm,left=2.0cm,right=2.0cm]{geometry}
+\usepackage{setspace}
+\setstretch{1.04} % Tight, highly legible academic line pitch
+
+% --- Typography and Font ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usepackage{microtype}
+
+% --- Math and Symbols ---
+\usepackage{amsmath,amssymb,amsfonts}
+
+% --- Tables and Floats ---
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{makecell}
+\usepackage{caption}
+\captionsetup[table]{skip=4pt,font=small,labelfont=bf}
+
+% --- Lists and Section Spacing ---
+\usepackage{enumitem}
+\setlist{itemsep=1pt,topsep=2pt,parsep=0pt,partopsep=0pt,leftmargin=1.5em}
+
+\usepackage{titlesec}
+\titleformat{\section}{\large\bfseries}{\thesection.}{0.4em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.4em}{}
+\titleformat{\subsubsection}{\small\bfseries}{\thesubsubsection}{0.4em}{}
+\titlespacing*{\section}{0pt}{7pt}{2pt}
+\titlespacing*{\subsection}{0pt}{5pt}{1pt}
+\titlespacing*{\subsubsection}{0pt}{4pt}{1pt}
+
+% --- Prevent Widows, Orphans & Hyphenation Glitches ---
+\widowpenalty=10000
+\clubpenalty=10000
+\raggedbottom
+
+% --- Colors and Links ---
+\usepackage{xcolor}
+\definecolor{navyblue}{RGB}{0,32,96}
+\definecolor{linkblue}{RGB}{15,65,130}
+
+\usepackage[
+    colorlinks=true,
+    linkcolor=navyblue,
+    citecolor=linkblue,
+    urlcolor=linkblue,
+    pdfauthor={M. Abdullah Ali, Muddassir Asghar},
+    pdftitle={Semantics Meets Statistics: Conformally Calibrated Behavioral Embeddings for Robust Anomaly Detection in Internet Routing}
+]{hyperref}
+\usepackage{cite}
+
+% Renumber references to align with formal assignment section outline and compact spacing
+\renewcommand{\refname}{13. References}
+\let\oldthebibliography\thebibliography
+\renewcommand{\thebibliography}[1]{%
+  \oldthebibliography{#1}%
+  \setlength{\itemsep}{1.5pt}%
+  \setlength{\parskip}{0pt}%
+  \small
+}
+
+% --- Title and Author Block ---
+\title{\vspace{-1.2cm}
+    \textbf{\Large Semantics Meets Statistics: Conformally Calibrated Behavioral Embeddings for Robust Anomaly Detection in Internet Routing}\\[0.25em]
+    \large\textit{A Distribution-Free Statistical Calibration Layer over Non-Stationary BGP Embedding Deviations Under Rigorous False Discovery Rate Guarantees}\\[0.3em]
+    \normalsize\textsc{Course Project Research Proposal: Computer Networks (CS 3001)}
+}
+
+\author{
+    \textbf{M. Abdullah Ali} \quad (23i-2523) \qquad 
+    \textbf{Muddassir Asghar} \quad (23i-2577) \\[0.3em]
+    \normalsize Department of Data Science, School of Computing \\
+    \normalsize National University of Computer and Emerging Sciences (FAST-NUCES), Islamabad, Pakistan \\[0.2em]
+    \small \textbf{Course:} Computer Networks (CS 3001) \quad|\quad \textbf{Term:} Fall 2026
+}
+\date{\small \today}
+
+\begin{document}
+
+\maketitle
+\thispagestyle{empty}
+\vspace{-0.6cm}
+
+\begin{abstract}
+\noindent The Border Gateway Protocol (BGP) governs inter-domain routing across the global Internet, yet remains fundamentally vulnerable to prefix hijacks, accidental route leaks, and path-poisoning maneuvers. While cryptographic countermeasures such as RPKI Route Origin Validation (ROV) verify authorized origins, they cannot authenticate AS-path sequencing or prevent valley-free customer-provider transit violations. Recent advances in behavioral representation learning (e.g., \textit{BGPShield}, \textit{BEAM}) have demonstrated that embedding Autonomous System (AS) profiles and policy rationales captures routing semantics far more effectively than hand-crafted topological rules. However, existing embedding detectors suffer from a catastrophic operational flaw: they output \textit{uncalibrated heuristic deviation scores}. In high-throughput Internet telemetry (where single collectors observe upwards of 2.9 billion updates daily), uncalibrated thresholds trigger severe false-alarm fatigue, causing Network Operations Center (NOC) operators to disable automated alerting. Furthermore, Internet routing evolves non-stationarily over multi-year policy epochs, rendering static decision boundaries obsolete. This research introduces a distribution-free, online statistical calibration layer for Internet routing anomaly detection. By integrating Adaptive Conformal Inference (ACI) and blockwise False Discovery Rate (FDR) control over low-dimensional AS behavioral embeddings, our framework mathematically bounds the false discovery rate ($\mathrm{FDR} \le \alpha$) while maintaining marginal coverage under continuous distribution drift. Evaluated against multi-year RouteViews and RIPE RIS update streams, this work provides the first mathematically grounded, drift-robust alerting harness for Internet-scale control planes.
+\end{abstract}
+
+\vspace{0.2em}
+\noindent \textbf{Keywords:} Border Gateway Protocol (BGP), Anomaly Detection, Conformal Prediction, False Discovery Rate (FDR), Distribution Drift, Behavioral Embeddings.
+
+\vspace{0.4em}
+\hrule
+\vspace{0.5em}
+
+\section{Introduction and Background}
+The Border Gateway Protocol (BGP-4) serves as the default control-plane fabric coordinating packet delivery across more than 75,000 Autonomous Systems (ASes) constituting the global Internet. Operating on a hop-by-hop path-vector paradigm, BGP was originally designed under implicit mutual trust among administrative domains. This design omission has rendered the global routing ecosystem notoriously fragile. Accidental misconfigurations, route leaks, and malicious prefix hijacks regularly compromise mission-critical traffic, divert sensitive communications, and trigger regional or global service blackouts.
+
+To counteract routing manipulation, the Internet engineering community standardized Resource Public Key Infrastructure (RPKI) Route Origin Validation (ROV). Although global ROV adoption has surpassed 50\% of IPv4 route space, RPKI provides only a partial defense. Structurally, ROA validation checks only the terminal origin AS for a prefix; it is mathematically incapable of detecting AS-path manipulation, sub-prefix interception where the rogue AS prepends the valid origin, or valley-free routing violations where transit providers leak multi-homed customer announcements. 
+
+To bridge this security gap, recent network measurement literature has transitioned from brittle, rule-based heuristics toward deep representation learning. Canonical systems such as \textit{BEAM} \cite{beam2024usenix} and \textit{BGPShield} \cite{zhao2025bgpshield} have demonstrated that training semantic encoders over AS metadata, PeeringDB registry entries, and historical announcement sequences yields continuous behavioral representations of routing policies. By projecting discrete AS attributes into low-dimensional vector spaces, these models detect anomalous updates by measuring vector-space displacement from historical centroids.
+
+\section{Research Problem}
+While semantic embeddings capture latent policy relationships, their direct deployment in real-world Network Operations Centers (NOCs) is precluded by the \textbf{Calibration-Drift Dilemma}:
+\begin{enumerate}[label=(\roman*)]
+    \item \textbf{Uncalibrated Heuristic Scoring:} Existing deep detectors (e.g., autoencoders, cosine similarity over graph/LLM embeddings) output continuous non-conformity distances (e.g., $S_t \in [0, 1]$ or $L_2$ norms). These scores carry no statistical meaning. An anomaly score of 0.82 cannot be interpreted as a probability of malicious intent. Consequently, operators must select arbitrary empirical thresholds. Under the firehose of global BGP updates (upwards of $2.9 \times 10^9$ daily messages per collector), even a 0.1\% false positive rate yields millions of false alarms, inducing acute alert fatigue.
+    \item \textbf{Non-Stationary Distribution Drift:} The Internet is an evolving organism. Mergers, business relationship renegotiations, traffic engineering shifts, and newly assigned AS numbers continuously shift the ground-truth distribution of legitimate announcements. Static anomaly classifiers degrade precipitously over 6--12 month horizons, requiring computationally prohibitive retraining (e.g., 65 hours for BEAM's global graph).
+\end{enumerate}
+
+\section{Research Gap}
+Although recent work has addressed either deep topological modeling \cite{wang2026largescale} or heuristic uncertainty quantification \cite{wu2026cloudtrie}, \textbf{no existing BGP anomaly detection framework provides distribution-free, mathematically proven False Discovery Rate ($\mathrm{FDR} \le \alpha$) control under non-stationary routing drift}. 
+
+Specifically:
+\begin{itemize}
+    \item \textit{BGPShield} \cite{zhao2025bgpshield} reports an empirical FDR $<5\%$ across 16 historical datasets, but relies entirely on a fixed distance cutoff ($D_{\text{thresh}}$). It provides no mathematical guarantee that FDR remains bounded when evaluated across multi-year temporal splits.
+    \item \textit{CloudTrie} \cite{wu2026cloudtrie} proposes cloud-model theory to score uncertainty across BGP RIB, RPKI, and IRR data, but its uncertainty metric is an empirical measurement heuristic without coverage guarantees.
+    \item Classical statistical detectors (e.g., PHAS, ARTEMIS) rely on hand-crafted deaggregation rules that fail to generalize to subtle path-poisoning maneuvers.
+\end{itemize}
+A rigorous, model-agnostic calibration layer that converts raw embedding distances into statistically valid $p$-values under non-exchangeable time-series conditions is currently absent from the literature.
+
+\section{Research Questions (RQs)}
+This research addresses three central technical questions:
+\begin{itemize}
+    \item \textbf{RQ1 (Calibration Guarantee):} Can online conformal prediction be formulated over non-exchangeable BGP update streams such that the empirical False Discovery Rate remains strictly bounded by a user-specified significance level ($\mathrm{FDR} \le \alpha$, e.g., $\alpha = 0.01$) without making parametric distributional assumptions?
+    \item \textbf{RQ2 (Drift Robustness):} How effectively does an adaptive conformal quantile adjustment mechanism track non-stationary Internet policy evolution across multi-year temporal boundaries compared to static thresholding?
+    \item \textbf{RQ3 (Detection Latency and Precision):} What is the trade-off between statistical false-discovery bounding and time-to-detection for stealthy routing maneuvers (e.g., sub-prefix hijacks vs. accidental leaks)?
+\end{itemize}
+
+\section{Research Objectives}
+To resolve the RQs, this project pursues four concrete objectives:
+\begin{enumerate}
+    \item Construct a high-throughput ingestion and feature extraction pipeline operating on CAIDA BGPStream, RIPE RIS, and RouteViews MRT archive files.
+    \item Implement a lightweight AS behavioral embedding module combining topological graph adjacency with PeeringDB semantic policy profiles.
+    \item Formulate and implement an Online Adaptive Conformal Prediction (OACP) calibration harness that dynamically updates decision quantiles under covariate shift.
+    \item Empirically validate coverage guarantees, empirical FDR, and anomaly detection latency against verified real-world incident benchmarks spanning 2020--2026.
+\end{enumerate}
+
+\section{Literature Review}
+BGP anomaly detection literature is organized across three primary methodological eras:
+
+\subsection{Rule-Based and Invariant Monitors}
+Early defensive systems relied on deterministic policy invariants. ARTEMIS automated the detection of prefix hijacks by monitoring real-time BGP streams for unannounced AS origins or unexpected sub-prefix deaggregations. However, ARTEMIS requires local network operators to manually specify configuration profiles for their own prefixes, offering zero protection against transit leaks occurring across external AS paths. RPKI Route Origin Validation (ROV) provides cryptographic origin authentication, but leaves path manipulations and route leaks unaddressed.
+
+\subsection{Topological and Graph Representation Learning}
+To automate global anomaly detection without requiring local configuration profiles, researchers turned to graph neural networks. \textit{BEAM} \cite{beam2024usenix} modeled global AS connectivity as a dynamic graph, learning continuous AS "routing roles" to detect role churn. While BEAM achieved high detection accuracy, it requires retraining across the entire global topology graph (averaging 65 hours per update) and is vulnerable to adversarial poisoning. Wang et al. \cite{wang2026largescale} introduced a Graph Attention Auto-Encoder (GAAE) to prioritize structurally critical transit ASes, yet their approach remains strictly topological, ignoring textual policy rationales.
+
+\subsection{Semantic Behavioral Embeddings and Conformal Calibration}
+The state of the art shifted decisively toward semantic representations with \textit{BGPShield} \cite{zhao2025bgpshield}, which applies fine-tuned language models to transform unstructured AS registry descriptions, IRR records, and peering intent into dense behavioral portraits. By computing semantic alignment distances via AR-DTW, BGPShield detects routing inconsistencies in under one second per announcement. Concurrently, in industrial cyber-physical systems, Yuan et al. \cite{yuan2026conformal} demonstrated that wrapping deep detectors in Temporal Quantile Adjustment (TQA) conformal prediction yields mathematically bounded false alarms. Our work synthesizes these domains, applying non-exchangeable conformal prediction \cite{barber2023conformal, gibbs2021adaptive} to semantic BGP embeddings.
+
+\section{Literature Review Comparison Table}
+\begin{table*}[t]
+\centering
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lcp{4.2cm}p{3.5cm}p{4.2cm}@{}}
+\toprule
+\textbf{Study / Baseline} & \textbf{Year / Venue} & \textbf{Core Mechanism} & \textbf{Evaluation Dataset} & \textbf{Identified Open Limitation} \\
+\midrule
+\textbf{BEAM} \cite{beam2024usenix} & 2024 (USENIX Sec) & Topological AS role embeddings & 18 RouteViews sets (11B records) & High retraining cost (65 hrs); lacks formal statistical FDR bounds. \\
+\textbf{Wang et al.} \cite{wang2026largescale} & 2026 (IEEE TNSM) & Graph Attention Auto-Encoder & 4.57M routing announcements & Strictly topological; uncalibrated threshold; no drift adaptation. \\
+\textbf{CloudTrie} \cite{wu2026cloudtrie} & 2026 (IEEE TIM) & Spatio-temporal cloud-drop uncertainty & BGP RIB + RPKI + IRR & Measurement heuristic; lacks distribution-free coverage proofs. \\
+\textbf{BGPShield} \cite{zhao2025bgpshield} & 2025 (arXiv) & LLM AS behavioral portraits + AR-DTW & 16 real-world incident sets & Fixed heuristic cutoff ($D_{\text{thresh}}$); no theoretical FDR guarantee under drift. \\
+\textbf{RouteLLM} \cite{routellm2026} & 2026 (arXiv) & Domain-adapted LLM incident classifier & 232 NANOG/AusNOG incidents & Offline triage only; no online streaming calibration or control bounds. \\
+\midrule
+\textbf{Our Framework} & \textbf{2026 (CS 3001)} & \textbf{Adaptive Conformal Gating + Behavioral Embeddings} & \textbf{Multi-year RouteViews + RouteLLM 232} & \textbf{Provides distribution-free FDR $\le \alpha$ guarantee under non-stationary drift.} \\
+\bottomrule
+\end{tabular*}
+\caption{Systematic comparison of contemporary BGP routing anomaly detection methodologies.}
+\label{tab:lit_comparison}
+\end{table*}
+
+\section{Proposed Research Methodology}
+
+\subsection{System Architectural Pipeline}
+The proposed framework operates in an online streaming loop consisting of three tightly integrated stages:
+\begin{enumerate}
+    \item \textbf{Telemetry Ingestion and Representation:} Streaming BGP updates $u_t = (\text{prefix}, \text{origin}, \text{path}, \text{communities})$ are extracted from CAIDA BGPStream. For each AS $a_i \in \text{path}$, an embedding vector $v_i \in \mathbb{R}^d$ is generated by encoding peering metadata and historic announcement matrices.
+    \item \textbf{Non-Conformity Scoring:} An anomaly score $S_t \in \mathbb{R}^+$ is computed representing the semantic distance between the announced path vector and the historical policy distribution of the origin AS:
+    \begin{equation}
+        S_t = \mathcal{D}_{\text{semantic}}\Big( \mathbf{v}_{\text{origin}}, \sum_{k=1}^{L} w_k \mathbf{v}_{\text{path}[k]} \Big)
+    \end{equation}
+    \item \textbf{Online Conformal Calibration Layer:} Rather than comparing $S_t$ against a static scalar, $S_t$ is evaluated against a dynamic non-conformity threshold $\hat{q}_t(\alpha)$ updated via Adaptive Conformal Inference (ACI) \cite{gibbs2021adaptive}.
+\end{enumerate}
+
+\subsection{Mathematical Formulation of Conformal Calibration}
+Standard split-conformal prediction assumes exchangeability ($Z_1, \dots, Z_n \sim \text{i.i.d.}$), which fails in temporal network telemetry. Under non-stationary drift, let $\text{err}_t = \mathbb{I}(S_t > \hat{q}_t)$ denote the empirical miscoverage indicator at time $t$. We implement the online adaptive update rule:
+\begin{equation}
+    \alpha_{t+1} = \alpha_t + \gamma (\alpha - \text{err}_t)
+\end{equation}
+where $\gamma > 0$ denotes the adaptation step-size. The time-varying decision threshold $\hat{q}_t$ is computed as the $(1 - \alpha_t)$-quantile of non-conformity scores over a sliding window $\mathcal{W}_t$ of size $W$:
+\begin{equation}
+    \hat{q}_t = \text{Quantile}\left( 1 - \alpha_t; \{S_\tau\}_{\tau \in \mathcal{W}_t} \right)
+\end{equation}
+To control the False Discovery Rate across multiple simultaneous prefix tests, we apply the Benjamini-Hochberg procedure over the computed conformal $p$-values:
+\begin{equation}
+    p_t = \frac{1}{|\mathcal{W}_t| + 1} \left( 1 + \sum_{\tau \in \mathcal{W}_t} \mathbb{I}(S_\tau \ge S_t) \right)
+\end{equation}
+An alert is emitted if and only if $p_{(k)} \le \frac{k}{m} \alpha$, ensuring $\mathbb{E}[\mathrm{FDR}] \le \alpha$.
+
+\section{Data Source, Benchmarks, and Data Collection}
+The system is developed and benchmarked on authoritative public internet measurement datasets:
+\begin{itemize}
+    \item \textbf{Public Route Collector Archives:} Raw Multi-threaded Routing Toolkit (MRT) RIB snapshots and update dumps collected from RIPE RIS (rrc00, rrc10) and RouteViews (route-views2, route-views.eqix). Baseline training spans 2021--2023, while evaluation stress-tests cross-year generalization across 2024--2026.
+    \item \textbf{PeeringDB Metadata Registry:} Daily JSON dumps of AS interconnection facilities, peering policies, and exchange point memberships.
+    \item \textbf{The RouteLLM 232-Incident Benchmark \cite{routellm2026}:} A newly curated corpus of 232 validated historical routing incidents mined from NANOG and AusNOG operator archives, spanning confirmed sub-prefix hijacks, accidental ISP leaks (e.g., Google/Verizon, Cloudflare incidents), and benign traffic engineering maneuvers.
+\end{itemize}
+
+\section{Evaluation Plan and Analytical Metrics}
+The framework will be evaluated across three analytical dimensions:
+\begin{enumerate}
+    \item \textbf{Statistical Validity:} 
+    \begin{itemize}
+        \item \textit{Marginal Coverage Error:} $|(1 - \alpha) - \frac{1}{T}\sum_{t=1}^T (1 - \text{err}_t)|$.
+        \item \textit{Empirical False Discovery Rate (FDR):} $\frac{\text{False Alarms}}{\text{Total Emitted Alarms}}$, verified to satisfy $\mathrm{FDR} \le \alpha$ across shifting temporal windows.
+    \end{itemize}
+    \item \textbf{Detection Efficacy:}
+    \begin{itemize}
+        \item Precision, Recall, and Area Under the Precision-Recall Curve (AUPRC) benchmarked against uncalibrated BGPShield and GAAE baselines.
+        \item \textit{Detection Latency:} Time elapsed from the initial bogus announcement packet to alert emission.
+    \end{itemize}
+    \item \textbf{Drift Robustness:} Stress-testing performance on multi-year gap intervals (training on 2021, testing continuously through 2026) without model parameter retraining.
+\end{enumerate}
+
+\section{Expected Outcomes}
+\begin{itemize}
+    \item A reproducible, modular Python package (\texttt{cnet\_engine}) implementing online adaptive conformal prediction for BGP update telemetry.
+    \item Empirical verification that conformal gating reduces false discovery volume by $>85\%$ compared to uncalibrated distance cutoffs while guaranteeing $\mathrm{FDR} \le 0.01$.
+    \item A publication-ready research paper formatted for submission to peer-reviewed networking venues (e.g., IEEE TNSM or ACM CoNEXT).
+\end{itemize}
+
+\section{Significance of the Research}
+By reconciling deep semantic behavioral representations with distribution-free statistical calibration, this research resolves the primary operational barrier preventing autonomous AI deployment in global internet infrastructure: alarm untrustworthiness. The framework provides network operators with mathematically certified alerts, establishing a provably dependable foundation for next-generation automated network defenses.
+
+% --- References ---
+\bibliographystyle{IEEEtran}
+\bibliography{../references}
+
+\end{document}
