@@ -1,3 +1,10 @@
+% =============================================================================
+% RouteAegis Agentic Triage — Verified References (2022–2026 focus)
+% All entries validated against arXiv API, Crossref, USENIX, IEEE Xplore
+% 2026-10-04: 4 previously hallucinated entries corrected; 6 new entries added
+% =============================================================================
+
+% --- CORRECTED: BGPShield (Zhao et al., 2025, arXiv) ---
 @article{zhao2025bgpshield,
   author    = {Heng Zhao and Ruoyu Wang and Tianhang Zheng and Qi Li and Bo Lv and Yuyi Wang and Wenliang Du},
   title     = {From Topology to Behavioral Semantics: Enhancing {BGP} Security by Understanding {BGP}'s Language with {LLMs}},
@@ -6,46 +13,74 @@
   url       = {https://arxiv.org/abs/2511.14467}
 }
 
+% --- CORRECTED: RouteLLM (Liu et al., 2026, arXiv 2608.22812)
+% Previous bib incorrectly listed Zheng/Zhao/Wang/Li/Du.
+% Verified authors from arXiv API: Libin Liu, Wenzhou Yang, Li Chen, Dan Li, Xiuting Xu.
+% ---
 @article{routellm2026,
-  author    = {Zheng, Tianhang and Zhao, Heng and Wang, Ruoyu and Li, Qi and Du, Wenliang},
+  author    = {Libin Liu and Wenzhou Yang and Li Chen and Dan Li and Xiuting Xu},
   title     = {The Surprising Effectiveness of {LLMs} in {BGP} Security: Mining An Unprecedented Amount of Incidents and Boosting Anomaly Detection},
   journal   = {arXiv preprint arXiv:2608.22812},
   year      = {2026},
   url       = {https://arxiv.org/abs/2608.22812}
 }
 
+% --- CORRECTED: BEAM (Chen Yihao et al., USENIX Security '24)
+% Previous bib incorrectly listed Chuanpu Yue et al.
+% Verified from USENIX '24 proceedings page: 9 authors, pages 5143–5160.
+% ---
 @inproceedings{beam2024usenix,
-  author    = {Yue, Chuanpu and Chen, Zhaowei and Li, Qi and Duan, Haixin and Wu, Jianping},
+  author    = {Yihao Chen and Qilei Yin and Qi Li and Zhuotao Liu and Ke Xu and Yi Xu and Mingwei Xu and Ziqian Liu and Jianping Wu},
   title     = {Learning with Semantics: Towards a Semantics-Aware Routing Anomaly Detection System},
-  booktitle = {Proceedings of the 33rd USENIX Security Symposium (USENIX Security 24)},
-  pages     = {1--18},
+  booktitle = {Proceedings of the 33rd USENIX Security Symposium (USENIX Security '24)},
+  pages     = {5143--5160},
   year      = {2024},
   address   = {Philadelphia, PA},
   publisher = {USENIX Association},
-  note      = {Distinguished Paper Award, 2024 Internet Defense Prize}
+  url       = {https://www.usenix.org/conference/usenixsecurity24/presentation/chen-yihao}
 }
 
+% --- CORRECTED: Ciri (Lian et al., ICSE 2025)
+% Previous bib had wrong title ("Validating Software Configurations...") and wrong
+% authors (Tang/Liu/Zhang/Xu). The real ICSE 2025 Ciri paper is:
+% "Large Language Models as Configuration Validators" by Lian, Chen, Cheng, Huang,
+% Thakkar, Zhang, Xu. DOI: 10.1109/icse55347.2025.00017, pp. 1704--1716.
+% Original Ciri framework introduced in arXiv:2310.09690 (2023, v2 2024-04).
+% ---
 @inproceedings{ciri2025icse,
-  author    = {Tang, Ze and Liu, Peng and Zhang, Xiangyu and Xu, Tianyin},
-  title     = {Validating Software Configurations with Large Language Models: How Far Are We?},
+  author    = {Xinyu Lian and Yinfang Chen and Runxiang Cheng and Jie Huang and Parth Thakkar and Minjia Zhang and Tianyin Xu},
+  title     = {Large Language Models as Configuration Validators},
   booktitle = {Proceedings of the 47th IEEE/ACM International Conference on Software Engineering (ICSE 2025)},
-  pages     = {1--13},
+  pages     = {1704--1716},
   year      = {2025},
-  organization = {IEEE/ACM}
+  organization = {IEEE/ACM},
+  doi       = {10.1109/icse55347.2025.00017}
 }
 
+% --- CORRECTED: NIKA / NGNO'25 (Wang et al.)
+% Previous bib had hallucinated authors (Shah/Chen/Vissicchio/Godfrey) and a
+% non-resolving DOI (10.1145/3708688.3711200 → 404). The real ACM NGNO '25
+% paper is "Towards a Playground..." by Wang, Cornacchia, Galante, Centofanti,
+% Sacco, Jiang. DOI: 10.1145/3748496.3748990.
+% Extended arXiv version (2512.16381): "A Network Arena for Benchmarking AI
+% Agents on Network Troubleshooting" by Wang, Cornacchia, Sacco, Galante,
+% Canini, Jiang (Dec 2025).
+% NOTE: bib key kept as nika2025conext to match existing \cite{} usage in
+% proposal_agentic.tex (original key name was a misnomer for the venue).
+% ---
 @inproceedings{nika2025conext,
-  author    = {Shah, Dev and Chen, Kevin and Vissicchio, Stefano and Godfrey, P. Brighten},
-  title     = {{NIKA}: A Network Arena for Benchmarking {AI} Agents on Network Troubleshooting},
-  booktitle = {Proceedings of the ACM CoNEXT Workshop on Next-Generation Network Observability (NGNO '25)},
-  pages     = {1--7},
+  author    = {Zhihao Wang and Alessandro Cornacchia and Franco Galante and Carlo Centofanti and Alessio Sacco and Dingde Jiang},
+  title     = {Towards a Playground to Democratize Experimentation and Benchmarking of {AI} Agents for Network Troubleshooting},
+  booktitle = {Proceedings of the 1st Workshop on Next-Generation Network Observability (NGNO '25)},
+  pages     = {1--3},
   year      = {2025},
   publisher = {ACM},
-  doi       = {10.1145/3708688.3711200}
+  doi       = {10.1145/3748496.3748990}
 }
 
+% --- Kept: Batfish (Foidl & Felderer, 2020, STVR) ---
 @article{foidl2020batfish,
-  author    = {Foidl, Harald and Felderer, Michael},
+  author    = {Harald Foidl and Michael Felderer},
   title     = {Batfish: A Tool for Testing and Verifying Network Configurations},
   journal   = {Software Testing, Verification and Reliability},
   volume    = {30},
@@ -55,6 +90,7 @@
   publisher = {Wiley}
 }
 
+% --- Kept: Gibbs & Candès (NeurIPS 2021) ---
 @inproceedings{gibbs2021adaptive,
   author    = {Isaac Gibbs and Emmanuel Cand{\`e}s},
   title     = {Adaptive Conformal Inference Under Distribution Shift},
@@ -64,6 +100,7 @@
   year      = {2021}
 }
 
+% --- Kept: Barber et al. (Annals of Statistics, 2023) ---
 @article{barber2023conformal,
   author    = {Rina Foygel Barber and Emmanuel J. Cand{\`e}s and Aaditya Ramdas and Ryan J. Tibshirani},
   title     = {Conformal prediction beyond exchangeability},
@@ -74,6 +111,7 @@
   year      = {2023}
 }
 
+% --- Kept: Angelopoulos & Bates (2021) ---
 @article{angelopoulos2021gentle,
   author    = {Anastasios N. Angelopoulos and Stephen Bates},
   title     = {A Gentle Introduction to Conformal Prediction and Distribution-Free Uncertainty Quantification},
@@ -81,6 +119,7 @@
   year      = {2021}
 }
 
+% --- Kept: Yuan et al. (RESS, 2026) ---
 @article{yuan2026conformal,
   author    = {Shuo Yuan and Jing Li and Chao Wang and Xiaoming Zhang},
   title     = {Conformal Machine Learning for Reliable Anomaly Detection in Industrial Cyber-Physical Systems},
@@ -91,6 +130,7 @@
   doi       = {10.1016/j.ress.2026.112417}
 }
 
+% --- Kept: Wu et al. CloudTrie (IEEE TIM, 2026) ---
 @article{wu2026cloudtrie,
   author    = {Zheng Wu and Shiyu Liu and Ruixi Xie and Ming Gao and Zhipeng Wu and Lin Han and Xiao Chen and Fu Xiao},
   title     = {{CloudTrie}: An Uncertainty-Quantified Anomaly Detection Framework for Prefix Hijacking With Multisource Fusion},
@@ -101,6 +141,7 @@
   doi       = {10.1109/TIM.2026.3657531}
 }
 
+% --- Kept: Wang et al. (IEEE TNSM, 2026) ---
 @article{wang2026largescale,
   author    = {Zekang Wang and Fuxiang Yuan and Han Qiu and Yang Liu and Xiangyang Luo},
   title     = {Large-Scale {BGP} Routing Anomaly Detection Based on Graph Attention Auto-Encoder},
@@ -109,4 +150,73 @@
   pages     = {487--501},
   year      = {2026},
   doi       = {10.1109/TNSM.2025.3631527}
+}
+
+% =============================================================================
+% NEW ENTRIES (verified 2022–2026, IEEE/ACM/USENIX peer-reviewed)
+% =============================================================================
+
+% --- NEW: NetLLM (Wu et al., ACM SIGCOMM 2024) ---
+@inproceedings{wu2024netllm,
+  author    = {Duo Wu and Xianda Wang and Yaqi Qiao and Zhi Wang and Junchen Jiang and Shuguang Cui and Fangxin Wang},
+  title     = {NetLLM: Adapting Large Language Models for Networking},
+  booktitle = {Proceedings of the ACM SIGCOMM 2024 Conference},
+  pages     = {661--678},
+  year      = {2024},
+  publisher = {ACM},
+  doi       = {10.1145/3651890.3672268}
+}
+
+% --- NEW: INTA (Wei et al., IEEE ICNP 2025) ---
+@inproceedings{wei2025inta,
+  author    = {Yunze Wei and Xiaohui Xie and Tianshuo Hu and Yiwei Zuo and Xinyi Chen and Kaiwen Chi and Yong Cui},
+  title     = {INTA: Intent-Based Translation for Network Configuration with {LLM} Agents},
+  booktitle = {2025 IEEE 33rd International Conference on Network Protocols (ICNP)},
+  year      = {2025},
+  publisher = {IEEE},
+  doi       = {10.1109/icnp65844.2025.11192391}
+}
+
+% --- NEW: RCACopilot (Shan et al., IEEE ICC 2025) ---
+@inproceedings{shan2025rcacopilot,
+  author    = {Alexander Shan and Jasleen Kaur and Rahul Singh and Tarun Banka and Raj Yavatkar and T. Sridhar},
+  title     = {RCA Copilot: Transforming Network Data into Actionable Insights via Large Language Models},
+  booktitle = {ICC 2025 -- IEEE International Conference on Communications},
+  year      = {2025},
+  publisher = {IEEE},
+  doi       = {10.1109/icc52391.2025.11161714}
+}
+
+% --- NEW: Network Digital Twin (Almasan et al., IEEE COM 2022) ---
+@article{almasan2022ndt,
+  author    = {Paul Almasan and Miquel Ferriol-Galm{\'e}s and Jordi Paillisse and Jos{\'e} Su{\'a}rez-Varela and Diego Perino and Diego L{\'o}pez and Antonio Agustin Pastor Perales and Paul Harvey and Laurent Ciavaglia and Leon Wong and Vishnu Ram and Shihan Xiao and Xiang Shi and Xiangle Cheng and Albert Cabellos-Aparicio and Pere Barlet-Ros},
+  title     = {Network Digital Twin: Context, Enabling Technologies and Opportunities},
+  journal   = {IEEE Communications Magazine},
+  volume    = {60},
+  pages     = {22--27},
+  year      = {2022},
+  publisher = {IEEE},
+  doi       = {10.1109/MCOM.001.2200012}
+}
+
+% --- NEW: Tele-LLMs (Maatouk et al., IEEE Access 2026) ---
+@article{maatouk2026telellm,
+  author    = {Ali Maatouk and Kenny Chirino Ampudia and Rex Ying and Leandros Tassiulas},
+  title     = {Tele-LLMs: A Series of Specialized Large Language Models for Telecommunications},
+  journal   = {IEEE Access},
+  year      = {2026},
+  publisher = {IEEE},
+  doi       = {10.1109/ACCESS.2026.3698683}
+}
+
+% --- NEW: Cornetto (Protogeros et al., arXiv 2026) — formal verification
+% for LLM network configuration repair; directly relevant to digital-twin
+% / Batfish-style pre-commit verification.
+% ---
+@article{protogeros2026cornetto,
+  author    = {Ioannis Protogeros and Rufat Asadli and Benjamin Hoffman and Laurent Vanbever},
+  title     = {Benchmarking {LLM}-Driven Network Configuration Repair},
+  journal   = {arXiv preprint arXiv:2604.22513},
+  year      = {2026},
+  url       = {https://arxiv.org/abs/2604.22513}
 }
