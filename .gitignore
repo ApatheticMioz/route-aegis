@@ -50,6 +50,12 @@ data/raw/
 *.pcap
 *.pcapng
 
+# Temporary Rendering & Scratchpad
+.scratch/
+scratch/
+page-*.png
+*.png
+
 # Batfish Snapshot and Run Caches
 .batfish_cache/
 snapshots/temp/
@@ -63,3 +69,4 @@ snapshots/temp/
 .idea/
 .DS_Store
 Thumbs.db
+

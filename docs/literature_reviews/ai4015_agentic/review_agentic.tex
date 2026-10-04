@@ -1,0 +1,291 @@
+\documentclass[11pt,a4paper]{article}
+
+% --- Geometry and Professional Margins ---
+\usepackage[top=2.0cm,bottom=2.0cm,left=2.0cm,right=2.0cm]{geometry}
+\usepackage{setspace}
+\setstretch{1.04}
+
+% --- Typography ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usepackage{microtype}
+
+% --- Math ---
+\usepackage{amsmath,amssymb,amsfonts}
+
+% --- Tables and Floats ---
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{makecell}
+\usepackage{caption}
+\captionsetup[table]{skip=4pt,font=small,labelfont=bf}
+
+% --- Section Styling ---
+\usepackage{titlesec}
+\titleformat{\section}{\large\bfseries}{\thesection.}{0.4em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.4em}{}
+\titleformat{\subsubsection}{\small\bfseries}{\thesubsubsection}{0.4em}{}
+\titlespacing*{\section}{0pt}{7pt}{2pt}
+\titlespacing*{\subsection}{0pt}{5pt}{1pt}
+\titlespacing*{\subsubsection}{0pt}{3pt}{1pt}
+
+% --- Lists ---
+\usepackage{enumitem}
+\setlist{itemsep=0.5pt,topsep=1.5pt,parsep=0pt,partopsep=0pt,leftmargin=1.5em}
+
+% --- Compact Bibliography Spacing ---
+\let\oldthebibliography\thebibliography
+\let\endoldthebibliography\endthebibliography
+\renewenvironment{thebibliography}[1]{%
+  \begin{oldthebibliography}{#1}%
+    \setlength{\itemsep}{2.5pt}%
+    \setlength{\parskip}{0pt}%
+}{%
+  \end{oldthebibliography}%
+}
+
+% --- Prevent Widows, Orphans ---
+\widowpenalty=10000
+\clubpenalty=10000
+\raggedbottom
+
+% --- Colors and Hyperlinks ---
+\usepackage{xcolor}
+\definecolor{navyblue}{RGB}{0,32,96}
+\definecolor{linkblue}{RGB}{15,65,130}
+\usepackage[
+    colorlinks=true,
+    linkcolor=navyblue,
+    citecolor=linkblue,
+    urlcolor=linkblue,
+    pdfauthor={M. Abdullah Ali, Muddassir Asghar},
+    pdftitle={Literature Review: Closed-Loop Network Incident Triage and Safe Remediation via Tool-Augmented Autonomous Agents and Digital-Twin Verification}
+]{hyperref}
+\usepackage{cite}
+
+\begin{document}
+
+% --- Title Block ---
+\begin{center}
+    {\LARGE \textbf{Literature Review: Closed-Loop Network Incident Triage and Safe Remediation via Tool-Augmented Autonomous Agents and Digital-Twin Verification}\par}
+    \vspace{0.8em}
+    {\large \textbf{Course Assignment: Literature Review} \par}
+    {\normalsize \textbf{Course:} AI 4015 -- Agentic AI \quad $\vert$ \quad \textbf{Term:} Fall 2026 \par}
+    \vspace{0.4em}
+    {\normalsize \textbf{Authors:} Muhammad Abdullah Ali (23i-2523) \quad $\vert$ \quad Muddassir Asghar (23i-2577) \par}
+    {\small Department of Data Science, School of Computing \par}
+    {\small National University of Computer and Emerging Sciences (FAST-NUCES), Islamabad, Pakistan \par}
+    \vspace{0.4em}
+    {\small \textbf{Project:} RouteAegis \par}
+\end{center}
+
+\vspace{0.5em}
+
+\begin{abstract}
+Between 2022 and 2026, a large body of work appeared on letting machine learning, and more recently large language models (LLMs), participate in the diagnosis and repair of network incidents. This is an area we watch closely: the Border Gateway Protocol (BGP) carries the routing state of the global Internet, and a single bad announcement can knock out connectivity for millions of users. The promise is real, but so is the risk. A generative agent that edits a production BGP session without a verification step is a live hazard---it can emit configurations the vendor Network Operating System (NOS) will not parse, assume peering and policy facts that do not hold in the network, or drop a prefix that the network actually depends on, all before a human gets a chance to review the change. This review reads ten peer-reviewed and reputable publications from 2022 to 2026, drawn from venues including ACM SIGCOMM, IEEE/ACM ICSE, USENIX Security, IEEE ICNP, IEEE ICC, IEEE Access, IEEE Communications Magazine, and ACM CoNEXT/NGNO. We organize the work into four themes, walk through each paper along five dimensions (problem, method, data, results, limitations), lay out an eight-column comparison matrix, and identify five gaps that no single publication closes. We then show how the RouteAegis agentic stream is built to fill exactly those gaps: a zero-token event gate, deterministic lookups against RPKI, peering, and looking-glass sources, and a Batfish digital twin that vets every candidate fix before a human commits it, with a bounded repair loop in between.
+\end{abstract}
+
+\section{Introduction and Research Context}
+The Internet's inter-AS routing runs on BGP, a path-vector protocol that by design trusts the announcements of the Autonomous Systems (ASes) that exchange it. The legacy protocol has no built-in path validation, and in practice most operators still run it without RPKI enforcement, so the route table stays exposed to the failure modes we see in real operations: prefix hijacking, accidental route leaks, AS-path poisoning, and quieter policy errors that are harder to spot. None of these is hypothetical. A single bad announcement has taken down connectivity to government and financial networks and blackholed traffic for millions of users; operators who have lived through one know the on-call cost, the incident reviews, and the trust repair that follow.
+
+For the past decade, the usual response has been to automate detection with machine learning (ML) and deep neural networks (DNNs). Those systems work, but they carry two practical weaknesses. The first is feature engineering: they need hand-tuned, domain-specific features that take real effort to build and maintain. The second is topological brittleness: models overfit to the AS connectivity they were trained on, and when that connectivity changes, operators face retraining runs that can take many hours before the detector is trustworthy again. LLMs and agent-style architectures (2022--2026) have changed the conversation. They can read and summarize raw telemetry, narrate an incident, and translate a policy intent into vendor-specific commands, which is exactly what a network engineer does by hand.
+
+The problem is that the literature splits along a fault line. The detector work stops at classification: it fires an alert and hands the operator back a label, but nothing after that. The agent and NetOps work moves past that, but it stays in advisory mode, recommending a change without ever checking it against the network. And in production, that is the line operators will not cross. No carrier or ISP applies an unverified, LLM-generated BGP configuration to a live router. That is the gap our work targets, and it is the reason this review reads the ten papers as a ladder toward it.
+
+\section{Thematic Synthesis and Comparative Trajectory}
+We group the 2022--2026 corpus into four themes. The split is deliberate: it tracks how the community moved, step by step, from passive detection toward the closed-loop, verified repair that a production control plane actually needs.
+
+\subsection{Pillar I: Representation Learning and Semantic Encoders for Routing Anomalies}
+The oldest detectors in this space were statistical, and they broke under the reality that the Internet is never stationary. BEAM~\cite{beam2024usenix} (USENIX Security 2024) moved to behavioral representation learning: it embeds each AS into a ``routing role'' space and flags an announcement when it disagrees with the role that AS is expected to play. The catch is that its graph pipeline is heavy, taking up to about 65 hours to retrain after a significant global routing update, which is a long time in an incident. BGPShield~\cite{zhao2025bgpshield} (2025) attacks that cost with contrastive foundation-model encoders plus a semantic deviation score (SAM-ED), cutting the time to embed a brand-new AS to roughly one second. In parallel, RouteLLM~\cite{routellm2026} (2026) tackles the data problem that has dogged BGP research for years: there were only about 18 labeled real incidents to train against. By semi-automatically mining operator mailing lists (NANOG, AusNOG) and having experts validate them, the authors assembled a 232-incident set and showed that BGP-semantic tokenization beats conventional deep learning by a wide margin.
+
+\textit{Synthesis:} Pillar I establishes that language-style representations are the right tool for spotting routing anomalies. But all three systems are detection-only. They hand the operator a score or an alert and then stop; none of them pulls in external evidence, separates competing root causes, or proposes a configuration change.
+
+\subsection{Pillar II: LLMs as Configuration Translators and Generic Validators}
+On the configuration side, INTA~\cite{wei2025inta} (IEEE ICNP 2025) shows intent-driven translation across vendors (Cisco IOS/XR, Juniper Junos, Huawei VRP), reaching 98.15\% syntactic correctness by iterating against the target CLI compiler. The number sounds impressive, but it measures only that the syntax parses, not that the policy is safe. Ciri~\cite{ciri2025icse} (IEEE/ACM ICSE 2025) makes that point more broadly: using LLMs as generic validators across ten open-source systems, it shows that LLMs stumble on multi-variable dependency constraints and are biased toward common parameters, which is exactly where the dangerous ones hide.
+
+\textit{Synthesis:} These models can produce syntactically correct configuration, but syntactic correctness is not data-plane safety. In routing, a \texttt{route-map} that parses cleanly but silently filters an upstream transit prefix is enough to knock out wide-area reachability, and neither INTA nor Ciri checks for that.
+
+\subsection{Pillar III: Agentic Troubleshooting, Diagnostic Benchmarks, and Copilots}
+The agent line of work applies foundation models directly to operations. NetLLM~\cite{wu2024netllm} (ACM SIGCOMM 2024) adapts a single pretrained model to a range of networking tasks, and Tele-LLMs~\cite{maatouk2026telellm} (IEEE Access 2026) specialize one for telecom standards. In live operations, RCACopilot~\cite{shan2025rcacopilot} (IEEE ICC 2025) pairs statistical telemetry tests with LLM-generated diagnostics at AT\&T. NIKA~\cite{nika2025conext} (ACM NGNO 2025) provides the missing evaluation harness, a replay playground across five topologies and 54 incident types, and in doing so documents a sobering result: even the largest agents fall into hallucination loops on complex faults.
+
+\textit{Synthesis:} Pillar III shows that agentic LLMs are genuinely useful for reading and narrating telemetry. It also confirms that these tools are advisory. None of them grounds its output in an external, deterministic source before a human acts on it.
+
+\subsection{Pillar IV: Network Digital Twins and Control-Plane Verification}
+The safety tooling already exists, it is just not wired to the agents. Almasan et al.~\cite{almasan2022ndt} (IEEE Communications Magazine 2022) formalize the Network Digital Twin (NDT): a real-time mirror of the network used to evaluate performance and optimize routing before touching production. Batfish~\cite{foidl2020batfish} provides the other half, a deterministic data-plane model that checks invariants such as reachability and loop-freedom.
+
+\textit{Synthesis:} Both digital-twin engines and LLM agents are mature enough to be combined, and \textbf{no prior work combines them into an automated, closed-loop repair loop for BGP incidents}. The twins today wait for a human to feed in a configuration; the agents today emit configurations with no pre-commit gate. Bridging that gap is the opening our project fills.
+
+\section{Detailed Review of Selected Papers (2022--2026)}
+
+\subsection{BEAM: Detecting BGP Anomalies with Behavioral Network-Representation Learning}
+\begin{itemize}
+    \item \textbf{Citation:} Y. Chen, Q. Yin, Q. Li, Z. Liu, K. Xu, Y. Xu, M. Xu, Z. Liu, and J. Wu, USENIX Security 2024~\cite{beam2024usenix}.
+    \item \textbf{Problem Addressed:} In practice, BGP anomalies are found by a human reading raw updates, and the detectors that try to automate this slow down badly whenever the AS topology changes.
+    \item \textbf{Method/Approach:} Casts BGP anomaly detection as behavioral representation learning, embedding each AS into a space that captures its routing role (tier-1 transit, stub, IXP) and flagging announcements that disagree with the role they imply.
+    \item \textbf{Dataset/Data Used:} Multi-year global BGP update corpora from RouteViews and RIPE RIS collectors.
+    \item \textbf{Key Results:} Reached the best-known anomaly classification accuracy at the time; the paper received the USENIX Security Distinguished Paper Award and the 2024 Internet Defense Prize.
+    \item \textbf{Limitations:} The graph embeddings are static and need $\sim$65 hours of retraining after a significant global update, and the system offers no statistical coverage guarantee and no way to remediate what it finds.
+\end{itemize}
+
+\subsection{BGPShield: Enhancing BGP Security Through Adaptive Foundation Model Encoders}
+\begin{itemize}
+    \item \textbf{Citation:} H. Zhao, R. Wang, T. Zheng, Q. Li, B. Lv, Y. Wang, and W. Du, arXiv:2511.14467, 2025~\cite{zhao2025bgpshield}.
+    \item \textbf{Problem Addressed:} The deep-learning BGP detectors that came before this one overfit to the specific topologies they were trained on, struggle with the non-stationary drift of live route updates, and have no fast path to add an AS they have never seen.
+    \item \textbf{Method/Approach:} Builds an adaptive LLM-based BGP encoder that produces a behavioral embedding for each AS via contrastive learning, then pairs it with a Semantic Deviation Anomaly Scoring (SAM-ED) module that measures how far an announcement strays from the learned role.
+    \item \textbf{Dataset/Data Used:} 16 real-world BGP incident datasets covering major historical hijacks and route leaks.
+    \item \textbf{Key Results:} Caught 100\% of the verified anomalies with a mean False Discovery Rate (FDR) under 5\%, and dropped the time to embed a new AS to roughly one second.
+    \item \textbf{Limitations:} The anomaly cutoff is an empirical heuristic, not a statistically calibrated conformal bound, and the system stays in open-loop mode with no evidence gathering or remediation of its own.
+\end{itemize}
+
+\subsection{RouteLLM: Mining and Classifying BGP Incidents with Language Models}
+\begin{itemize}
+    \item \textbf{Citation:} L. Liu, W. Yang, L. Chen, D. Li, and X. Xu, arXiv:2608.22812, 2026~\cite{routellm2026}.
+    \item \textbf{Problem Addressed:} BGP anomaly research has been starved for data for years: there were only about 18 labeled real incidents to work with, and models trained on so few examples break the moment they see anything out of distribution.
+    \item \textbf{Method/Approach:} Uses an LLM to semi-automatically mine public operator mailing lists (NANOG, AusNOG) into a 232-incident, expert-validated benchmark, and introduces RouteLLM with BGP-semantic tokenization, domain adaptation, and time-aware retrieval.
+    \item \textbf{Dataset/Data Used:} The open-source RouteLLM-232 benchmark, 232 validated operator-reported events.
+    \item \textbf{Key Results:} Achieved 87.13\% event-level and 94.65\% message-level accuracy, ahead of the best deep-learning baselines by 55.30\% and 68.50\% respectively.
+    \item \textbf{Limitations:} The work is detection and classification only; it does not ground its output in external tools, simulate the fix in a digital twin, or propose a repair.
+\end{itemize}
+
+\subsection{Ciri: Large Language Models as Configuration Validators}
+\begin{itemize}
+    \item \textbf{Citation:} X. Lian, Y. Chen, R. Cheng, J. Huang, P. Thakkar, M. Zhang, and T. Xu, IEEE/ACM ICSE 2025~\cite{ciri2025icse}.
+    \item \textbf{Problem Addressed:} Writing configuration validation rules by hand is slow and error-prone, and the machine-learning validators that exist need a large collection of real-world misconfigurations to learn from.
+    \item \textbf{Method/Approach:} Uses general LLMs as generic configuration validators with few-shot prompts that pair a valid configuration against an erroneous one, then checks the structured output for consistency.
+    \item \textbf{Dataset/Data Used:} Configuration data from 10 widely deployed open-source systems, tested across 8 leading LLMs.
+    \item \textbf{Key Results:} Shows that LLMs can validate configuration zero- or few-shot, with no system-specific training, and maps out the design space of validation prompting in detail.
+    \item \textbf{Limitations:} The models have clear blind spots on multi-variable dependency constraints and show a frequency bias that favors common parameters over the critical security ones.
+\end{itemize}
+
+\subsection{NIKA: A Playground for Troubleshooting Networks with LLM Agents}
+\begin{itemize}
+    \item \textbf{Citation:} Z. Wang, A. Cornacchia, F. Galante, C. Centofanti, A. Sacco, and D. Jiang, ACM NGNO 2025~\cite{nika2025conext}.
+    \item \textbf{Problem Addressed:} There was no standard, low-friction way to test LLM agents against network faults that actually resemble what happens in production.
+    \item \textbf{Method/Approach:} Builds NIKA, an automated playground that replays real incident scenarios, exposes a standardized REST/RPC interface from agent to network, and offers modular diagnostic APIs.
+    \item \textbf{Dataset/Data Used:} Hundreds of production incident runs across five topologies, from enterprise data centers to ISP backbones, covering 54 fault types.
+    \item \textbf{Key Results:} Shows that diagnostic recall grows with model size, but even the largest models keep hitting high error rates and hallucination loops on complex topologies.
+    \item \textbf{Limitations:} It is a diagnostic-only arena; it does not support pre-commit digital-twin verification or closed-loop repair of policy.
+\end{itemize}
+
+\subsection{NetLLM: Adapting Large Language Models for Networking}
+\begin{itemize}
+    \item \textbf{Citation:} D. Wu, X. Wang, Y. Qiao, Z. Wang, J. Jiang, S. Cui, and F. Wang, ACM SIGCOMM 2024~\cite{wu2024netllm}.
+    \item \textbf{Problem Addressed:} Building a separate deep neural network for each networking task (throughput prediction, congestion control, routing) is costly and the models rarely transfer to a new environment.
+    \item \textbf{Method/Approach:} Adapts a single pretrained foundation model into a general-purpose networking engine by attaching lightweight, task-specific multimodal adapter heads on top of the shared backbone.
+    \item \textbf{Dataset/Data Used:} Standard benchmark datasets for throughput prediction, congestion control, and routing optimization.
+    \item \textbf{Key Results:} Matches or beats dedicated deep-learning architectures with far less engineering, and generalizes well out of distribution.
+    \item \textbf{Limitations:} Running an LLM continuously inside a real-time control loop adds significant latency and cost, and the system has no formal safety boundary around the policy it generates.
+\end{itemize}
+
+\subsection{INTA: Intent-Based Translation for Network Configuration with LLM Agents}
+\begin{itemize}
+    \item \textbf{Citation:} Y. Wei, X. Xie, T. Hu, Y. Zuo, X. Chen, K. Chi, and Y. Cui, IEEE ICNP 2025~\cite{wei2025inta}.
+    \item \textbf{Problem Addressed:} Moving a configuration from one vendor NOS to another (a hardware refresh, an SDN migration) is slow and error-prone because the CLI dialects and semantic models differ.
+    \item \textbf{Method/Approach:} Captures a declarative intent as an intermediate representation, queries vendor documentation for the target platform, and iteratively refines candidate commands against the target CLI compiler's error output.
+    \item \textbf{Dataset/Data Used:} Real enterprise and carrier configurations covering Cisco IOS/XR, Juniper Junos, and Huawei VRP.
+    \item \textbf{Key Results:} Achieved 98.15\% syntactic correctness and 84.72\% command recall across multi-vendor scenarios.
+    \item \textbf{Limitations:} Command recall below 100\% leaves room for silent control-plane failures, and the compiler feedback loop only checks syntax, not data-plane semantics like reachability or loop-freedom.
+\end{itemize}
+
+\subsection{RCACopilot: Transforming Network Data into Actionable Insights via LLMs}
+\begin{itemize}
+    \item \textbf{Citation:} A. Shan, J. Kaur, R. Singh, T. Banka, R. Yavatkar, and T. Sridhar, IEEE ICC 2025~\cite{shan2025rcacopilot}.
+    \item \textbf{Problem Addressed:} In a live network, finding the root cause of an incident means an on-call engineer manually correlating alarms, metric time-series, and logs, all under a clock.
+    \item \textbf{Method/Approach:} Pairs statistical anomaly tests over the telemetry with an LLM reasoning engine that turns the results into an explanatory narrative and a prioritized list of actions.
+    \item \textbf{Dataset/Data Used:} Multi-source operational logs, alarms, and performance metrics from AT\&T's cloud and transport networks.
+    \item \textbf{Key Results:} Achieved high operator agreement with the root-cause narratives and sped up triage in a live Tier-1 carrier setting.
+    \item \textbf{Limitations:} The evaluation is internal with no public benchmark, and the recommendations are advisory only, with no pre-execution digital-twin check or closed-loop enforcement.
+\end{itemize}
+
+\subsection{Network Digital Twin: Context, Enabling Technologies and Opportunities}
+\begin{itemize}
+    \item \textbf{Citation:} P. Almasan et al., IEEE Communications Magazine 2022~\cite{almasan2022ndt}.
+    \item \textbf{Problem Addressed:} In a carrier network, the latency and availability bars are high enough that trial-and-error on a live configuration is simply not an option.
+    \item \textbf{Method/Approach:} Formalizes the Network Digital Twin (NDT) as a data-driven, ML-enhanced mirror of the network, used for real-time telemetry mirroring, performance evaluation, and routing-policy optimization.
+    \item \textbf{Dataset/Data Used:} High-fidelity simulation traces and real carrier transport topologies.
+    \item \textbf{Key Results:} Establishes the core synchronization requirements for a real-time twin and shows that a predictive twin can accurately estimate the blast radius of a routing change.
+    \item \textbf{Limitations:} The work predates modern LLM agent architectures, so it has no natural-language reasoning interface and no autonomous remediation loop.
+\end{itemize}
+
+\subsection{Tele-LLMs: A Series of Specialized Large Language Models for Telecommunications}
+\begin{itemize}
+    \item \textbf{Citation:} A. Maatouk, K. C. Ampudia, R. Ying, and L. Tassiulas, IEEE Access 2026~\cite{maatouk2026telellm}.
+    \item \textbf{Problem Addressed:} General-purpose foundation models stumble on domain-specific telecom protocols, standards (3GPP, IETF RFCs), and the protocol arithmetic that comes with them.
+    \item \textbf{Method/Approach:} Trains the Tele-LLMs family on a curated telecom corpus (Tele-Data) and evaluates them with Tele-Eval, a standardized question-answering benchmark covering protocols, optimization, and standards.
+    \item \textbf{Dataset/Data Used:} Tele-Data, a multi-gigabyte corpus of telecom specifications and papers, plus the Tele-Eval benchmark.
+    \item \textbf{Key Results:} The specialized models beat frontier general LLMs across all sizes on domain-specific reasoning and standards compliance.
+    \item \textbf{Limitations:} The evaluation is mainly static question answering and standards comprehension; it does not address live, event-driven incident triage or interaction with control-plane tools.
+\end{itemize}
+
+% --- Table ---
+\section{Comprehensive Comparison Table}
+Table~\ref{tab:comparison} pulls the ten papers together side by side along the dimensions that matter when you are deciding what an agent can and cannot do safely: the approach it takes, the data it runs on, whether it closes the loop, whether it calls external tools, and whether it verifies against a twin.
+
+\begin{table*}[t]
+\centering
+\caption{Systematic Comparison of Selected Research Papers (2022--2026)}
+\label{tab:comparison}
+\resizebox{\textwidth}{!}{
+\begin{tabular}{p{3.2cm} p{3.2cm} p{3.0cm} c c c p{4.2cm} p{4.0cm}}
+\toprule
+\textbf{Paper \& Venue} & \textbf{Approach} & \textbf{Dataset / Scale} & \textbf{Closed Loop?} & \textbf{External Tools?} & \textbf{Twin Verify?} & \textbf{Key Strength} & \textbf{Key Limitation} \\
+\midrule
+\textbf{BEAM}~\cite{beam2024usenix}\newline(USENIX Sec '24) & AS Role Representation Learning & RouteViews / RIPE RIS global BGP archives & No & No & No & Scalable topological role learning; Internet Defense Prize & Retraining cost ($\sim$65h); open-loop detection only. \\
+\addlinespace[4pt]
+\textbf{BGPShield}~\cite{zhao2025bgpshield}\newline(arXiv '25/'26) & Contrastive LLM Behavioral Embeddings & 16 real-world BGP incident datasets & No & No & No & Fast AS embedding ($\sim$1s); FDR $<$ 5\% & Empirical score thresholds; no automated triage tools. \\
+\addlinespace[4pt]
+\textbf{RouteLLM}~\cite{routellm2026}\newline(arXiv '26) & Semantic Tokenization \& Retrieval & RouteLLM-232 Benchmark (232 events) & No & No & No & 11.89$\times$ dataset expansion; 94.65\% msg acc. & Detection-only; no tool-grounded repair or twin. \\
+\addlinespace[4pt]
+\textbf{Ciri}~\cite{ciri2025icse}\newline(ICSE '25) & Few-Shot LLM Config Validation & 10 open-source systems, 8 LLMs & No & No & No & Maps LLM config validator design space & Blind spots on dependency constraints; frequency bias. \\
+\addlinespace[4pt]
+\textbf{NIKA}~\cite{nika2025conext}\newline(ACM NGNO '25) & Incident Replay Benchmark Playground & 5 topologies, 54 incident types, 100s runs & No & Partial & No & Standardized multi-scenario dynamic benchmark & Diagnosis-only; lacks pre-commit verification or repair. \\
+\addlinespace[4pt]
+\textbf{NetLLM}~\cite{wu2024netllm}\newline(SIGCOMM '24) & Multi-Task Foundation Model Adapters & Standard networking prediction benchmarks & No & No & No & Generalizes across distinct networking tasks & Inference overhead in real-time loops; no safety bounds. \\
+\addlinespace[4pt]
+\textbf{INTA}~\cite{wei2025inta}\newline(IEEE ICNP '25) & Intent-Driven Multi-Vendor Translation & Heterogeneous enterprise \& carrier configs & Partial & No & Syntax Only & 98.15\% syntax correctness via compiler loops & Command recall $<$ 100\%; syntax-only (no data-plane). \\
+\addlinespace[4pt]
+\textbf{RCACopilot}~\cite{shan2025rcacopilot}\newline(IEEE ICC '25) & Telemetry Stats + LLM Narratives & AT\&T production cloud \& network runtime logs & No & No & No & Proven operational viability in Tier-1 carrier & No public benchmark; human must manually execute actions. \\
+\addlinespace[4pt]
+\textbf{Digital Twin}~\cite{almasan2022ndt}\newline(IEEE Comm '22) & Real-Time Simulation \& Predictive Twin & Carrier transport traces \& topologies & Yes & No & Yes & Formalized digital-twin architecture for routing & Pre-LLM vintage; no agentic reasoning interface. \\
+\addlinespace[4pt]
+\textbf{Tele-LLMs}~\cite{maatouk2026telellm}\newline(IEEE Access '26) & Domain-Adapted Telecom Models & Tele-Data corpus \& Tele-Eval benchmark & No & No & No & Superior domain \& standards comprehension & Static QA focus; no live control-plane tool interaction. \\
+\bottomrule
+\end{tabular}
+}
+\end{table*}
+
+\section{Systemic Limitations and Research Gaps}
+Read together, the 2022--2026 work leaves five gaps that keep fully autonomous, safe BGP incident management out of reach. We state them in the language of an operations floor, because that is where the cost lands.
+
+\begin{enumerate}[label=\textbf{Gap \arabic*:},leftmargin=*]
+    \item \textbf{The loop never closes.} The BGP detectors (BEAM, BGPShield, RouteLLM) stop at detection: they raise an alert and hand you a label. The NetOps copilots (RCACopilot, NIKA) go one step further and narrate what they think is wrong, but then stop too. After that it is all on the operator: read the alert, go look up the external facts by hand, write the policy patch, and apply it hoping it does not break global reachability. No system we reviewed carries the work all the way to a verified fix.
+    \item \textbf{Generated policy can be subtly wrong.} Ciri and INTA both show that LLMs write fluent, often valid-looking configuration, but fluency is not safety. In routing the dangerous errors are the subtle ones: a dropped community tag, an unintended filter on a transit prefix, a route that introduces a loop. A model that is only checked for syntax will happily emit these.
+    \item \textbf{There is no deterministic external grounding.} A routing incident cannot be diagnosed from your own telemetry alone. Telling a malicious hijack apart from a legitimate multi-homing migration requires cross-checking sources outside your AS: RPKI route-origin validity, peering relationships (PeeringDB), and how the rest of the Internet is actually seeing the prefix (looking glasses). The LLM tools we reviewed run on their own weights or on local logs, with no deterministic integration against those registries.
+    \item \textbf{No pre-commit twin check, no bounded repair.} Digital twins are well understood as a concept (Almasan et al.), but none of the agent systems actually puts a candidate policy through a data-plane model such as Batfish before it is applied. Without that sandbox, you cannot confirm the fix preserves reachability and stays loop-free, and if it fails there is no structured error to feed back and repair against in a controlled way.
+    \item \textbf{Continuous LLM ingestion is too expensive.} A raw BGP update stream runs to millions of messages per hour. Pushing every one of those through an LLM is not financially or computationally viable at carrier scale. The literature has no statistical gate that keeps the model completely dormant, at zero token cost, until an anomaly is confirmed with a calibrated bound, and active only when it should be.
+\end{enumerate}
+
+\section{Direct Alignment with RouteAegis Project Objectives}
+The RouteAegis agentic stream (\textit{AI 4015: Closed-Loop Network Incident Triage and Safe Remediation via Tool-Augmented Autonomous Agents and Digital-Twin Verification}) is built to close these gaps. It runs in three phases, and each one answers a specific gap above.
+\begin{enumerate}
+    \item \textbf{Zero-token event gating (Gap 5).} The agent sits idle at zero token cost. It only wakes when the CS 3001 conformal anomaly engine emits a calibrated \texttt{AlertEnvelope} with $p_t \le \alpha$. That bound, rather than a raw threshold, is what keeps the model off the bills under non-stationary BGP drift.
+    \item \textbf{Multi-source deterministic grounding (Gap 3).} Once awake, the agent stops guessing and queries authoritative sources: \texttt{query\_rpki} for route-origin (ROA) validity under RFC 6480, \texttt{query\_peeringdb} for the interconnection relationship, and \texttt{query\_looking\_glass} for how the rest of the Internet is seeing the prefix. These are deterministic lookups, not model hallucinations.
+    \item \textbf{Pre-commit Batfish digital-twin verification (Gaps 1, 2, and 4).} The agent drafts a candidate remediation ($\Delta\mathcal{C}$) as a structured Pydantic schema and runs it through a Batfish digital twin before anything is applied. The twin must confirm, all at once:
+    \begin{equation}
+        \mathcal{V}(\mathcal{C}_0 \oplus \Delta\mathcal{C}_k) = \text{ReachabilityPreserved} \wedge \text{LoopFree} \wedge \text{Isolates}(\text{rogue})
+    \end{equation}
+    If the twin finds a violation, the structured execution traceback is fed back to the agent, which repairs the candidate in a bounded loop of at most $K \le 3$ attempts. Only when the twin is satisfied is the mitigation presented to a human operator at an interactive pre-commit gate, so the loop closes safely and the last decision is a person's.
+\end{enumerate}
+
+\section{Conclusion}
+This review read ten papers from the 2022--2026 window across BGP representation learning, LLM configuration validation, NetOps agent benchmarks, and network digital twins. The through-line is consistent: the community has built increasingly capable detectors, translators, and diagnosticians, but none of them closes the loop on a production routing change. That is the gap that matters on an operations floor, because a routing control plane will not tolerate a fix that has not been checked against the network first. The practical takeaway is that generative models are a strong reasoning engine but a weak safety one, and they need external grounding and verification bolted on before they touch a live route. That is the design bet RouteAegis makes: gate the model, ground it in deterministic sources, verify every candidate in a Batfish twin, and bound the repair loop, so the agent can propose real fixes while a human stays in charge of the commit.
+
+% --- References ---
+\bibliographystyle{IEEEtran}
+\bibliography{../../proposals/references}
+
+\end{document}

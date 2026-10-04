@@ -42,14 +42,17 @@ The monorepo `route-aegis` is a single Python codebase split across an **explici
 ├── cnet_engine/          # [CS 3001] embeddings/, scoring/, conformal/  (statistical calibration)
 ├── agentic_triage/       # [AI 4015] agent/, tools/, verifier/  (LLM triage + Batfish gate)
 ├── benchmarks/           # routellm_232/ (232 real-world BGP incidents) & topologies/ (Batfish)
-├── docs/proposals/       # LaTeX sister proposals + references.bib + citation audit notes
-│   ├── cs3001_cnet/proposal_cnet.{tex,pdf}
-│   ├── ai4015_agentic/proposal_agentic.{tex,pdf}
-│   ├── shared/           # (reserved for shared LaTeX preamble / figures)
-│   ├── references.bib    # single shared BibTeX registry for BOTH papers
-│   └── notes/citation_validation_audit.md
-├── docker-compose.yml    # Local Batfish coordinator (localhost:9997)
-└── pyproject.toml        # Pinned dependencies (pydantic, torch, pybatfish, pytest, ...)
+├── docs/
+│   ├── proposals/            # Milestone 1: LaTeX Sister Proposals + references.bib + citation audit
+│   │   ├── cs3001_cnet/proposal_cnet.{tex,pdf}
+│   │   ├── ai4015_agentic/proposal_agentic.{tex,pdf}
+│   │   ├── shared/           # (reserved for shared LaTeX preamble / figures)
+│   │   ├── references.bib    # single shared BibTeX registry for BOTH papers
+│   │   └── notes/citation_validation_audit.md
+│   └── literature_review/    # Milestone 2: Formal Literature Reviews (7-page IEEE format)
+│       └── literature_review_agentic.{tex,pdf,md}
+├── docker-compose.yml        # Local Batfish coordinator (localhost:9997)
+└── pyproject.toml            # Pinned dependencies (pydantic, torch, pybatfish, pytest, ...)
 ```
 
 > **Dual-Paper Invariants:**
