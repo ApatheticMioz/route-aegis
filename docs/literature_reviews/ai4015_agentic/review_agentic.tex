@@ -3,7 +3,7 @@
 % --- Geometry and Professional Margins ---
 \usepackage[top=2.0cm,bottom=2.0cm,left=2.0cm,right=2.0cm]{geometry}
 \usepackage{setspace}
-\setstretch{1.04}
+\setstretch{1.02}
 
 % --- Typography ---
 \usepackage[utf8]{inputenc}
@@ -29,20 +29,20 @@
 \titleformat{\section}{\large\bfseries}{\thesection.}{0.4em}{}
 \titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.4em}{}
 \titleformat{\subsubsection}{\small\bfseries}{\thesubsubsection}{0.4em}{}
-\titlespacing*{\section}{0pt}{7pt}{2pt}
-\titlespacing*{\subsection}{0pt}{5pt}{1pt}
-\titlespacing*{\subsubsection}{0pt}{3pt}{1pt}
+\titlespacing*{\section}{0pt}{6pt}{2pt}
+\titlespacing*{\subsection}{0pt}{4pt}{1pt}
+\titlespacing*{\subsubsection}{0pt}{2pt}{1pt}
 
 % --- Lists ---
 \usepackage{enumitem}
-\setlist{itemsep=0.5pt,topsep=1.5pt,parsep=0pt,partopsep=0pt,leftmargin=1.5em}
+\setlist{itemsep=0.5pt,topsep=1.2pt,parsep=0pt,partopsep=0pt,leftmargin=1.5em}
 
 % --- Compact Bibliography Spacing ---
 \let\oldthebibliography\thebibliography
 \let\endoldthebibliography\endthebibliography
 \renewenvironment{thebibliography}[1]{%
   \begin{oldthebibliography}{#1}%
-    \setlength{\itemsep}{2.5pt}%
+    \setlength{\itemsep}{1.0pt}%
     \setlength{\parskip}{0pt}%
 }{%
   \end{oldthebibliography}%
@@ -115,7 +115,7 @@ The agent line of work applies foundation models directly to operations. NetLLM~
 \textit{Synthesis:} Pillar III shows that agentic LLMs are genuinely useful for reading and narrating telemetry. It also confirms that these tools are advisory. None of them grounds its output in an external, deterministic source before a human acts on it.
 
 \subsection{Pillar IV: Network Digital Twins and Control-Plane Verification}
-The safety tooling already exists, it is just not wired to the agents. Almasan et al.~\cite{almasan2022ndt} (IEEE Communications Magazine 2022) formalize the Network Digital Twin (NDT): a real-time mirror of the network used to evaluate performance and optimize routing before touching production. Batfish~\cite{foidl2020batfish} provides the other half, a deterministic data-plane model that checks invariants such as reachability and loop-freedom.
+The safety tooling already exists, it is just not wired to the agents. Almasan et al.~\cite{almasan2022ndt} (IEEE Communications Magazine 2022) formalize the Network Digital Twin (NDT): a real-time mirror of the network used to evaluate performance and optimize routing before touching production. Brown et al.~\cite{foidl2020batfish} (ACM SIGCOMM 2023) document Batfish, which provides the other half, a deterministic data-plane model that checks invariants such as reachability and loop-freedom.
 
 \textit{Synthesis:} Both digital-twin engines and LLM agents are mature enough to be combined, and \textbf{no prior work combines them into an automated, closed-loop repair loop for BGP incidents}. The twins today wait for a human to feed in a configuration; the agents today emit configurations with no pre-commit gate. Bridging that gap is the opening our project fills.
 

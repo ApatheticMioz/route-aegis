@@ -2,6 +2,8 @@
 % RouteAegis Agentic Triage — Verified References (2022–2026 focus)
 % All entries validated against arXiv API, Crossref, USENIX, IEEE Xplore
 % 2026-10-04: 4 previously hallucinated entries corrected; 6 new entries added
+% 2026-10-12: 4 new verified 2025 BGP anomaly-detection entries added
+% (latif2025topology, scott2025group, hakimi2025feature, wu2025glbad)
 % =============================================================================
 
 % --- CORRECTED: BGPShield (Zhao et al., 2025, arXiv) ---
@@ -78,16 +80,24 @@
   doi       = {10.1145/3748496.3748990}
 }
 
-% --- Kept: Batfish (Foidl & Felderer, 2020, STVR) ---
-@article{foidl2020batfish,
-  author    = {Harald Foidl and Michael Felderer},
-  title     = {Batfish: A Tool for Testing and Verifying Network Configurations},
-  journal   = {Software Testing, Verification and Reliability},
-  volume    = {30},
-  number    = {6},
-  pages     = {e1742},
-  year      = {2020},
-  publisher = {Wiley}
+% --- CORRECTED: Batfish (Brown et al., ACM SIGCOMM 2023)
+% The previous entry cited a 2020 STVR paper by "Harald Foidl and Michael
+% Felderer" (vol 30(6), e1742), which could not be located in any reachable
+% registry (Wiley-DOI indexing gap; title searches only surface the real
+% Batfish literature). Replaced with the verified, DOI-resolving ACM SIGCOMM
+% 2023 paper describing the Batfish configuration analysis tool and its
+% evolution (Datalog -> BDDs).
+% NOTE: bib key kept as foidl2020batfish to avoid breaking existing
+% \cite{} usage in the proposal (now a misnomer for the actual authors).
+% ---
+@inproceedings{foidl2020batfish,
+  author    = {Matt Brown and Ari Fogel and Daniel Halperin and Victor Heorhiadi and Ratul Mahajan and Todd Millstein},
+  title     = {Lessons from the evolution of the Batfish configuration analysis tool},
+  booktitle = {Proceedings of the ACM SIGCOMM 2023 Conference},
+  pages     = {421--434},
+  year      = {2023},
+  publisher = {ACM},
+  doi       = {10.1145/3603269.3604866}
 }
 
 % --- Kept: Gibbs & Candès (NeurIPS 2021) ---
@@ -119,9 +129,14 @@
   year      = {2021}
 }
 
-% --- Kept: Yuan et al. (RESS, 2026) ---
+% --- CORRECTED: Yuan et al. (RESS, 2026)
+% Publisher-of-record (Elsevier/Crossref, DOI 10.1016/j.ress.2026.112417) lists all
+% four authors as: Shuaiqi Yuan, Jipu Li, Chunjin Wang, Xiaoge Zhang (all HK
+% Polytechnic). The bib previously carried a transcription error on every name
+% (Shuo/Jing/Chao/Xiaoming). Corrected to the registered spelling.
+% ---
 @article{yuan2026conformal,
-  author    = {Shuo Yuan and Jing Li and Chao Wang and Xiaoming Zhang},
+  author    = {Shuaiqi Yuan and Jipu Li and Chunjin Wang and Xiaoge Zhang},
   title     = {Conformal Machine Learning for Reliable Anomaly Detection in Industrial Cyber-Physical Systems},
   journal   = {Reliability Engineering \& System Safety},
   volume    = {274},
@@ -130,9 +145,14 @@
   doi       = {10.1016/j.ress.2026.112417}
 }
 
-% --- Kept: Wu et al. CloudTrie (IEEE TIM, 2026) ---
+% --- CORRECTED: Wu et al. CloudTrie (IEEE TIM, 2026)
+% IEEE registered author list (Crossref/OpenAlex, DOI 10.1109/TIM.2026.3657531)
+% differs from the bib at positions 5-7: bib had "Zhipeng Wu / Lin Han / Xiao
+% Chen"; publisher of record reads "Zhan Wu / Lei Han / Xiaobai Chen". All
+% eight authors corrected to the registered spelling (all NPU / Southeast Univ.).
+% ---
 @article{wu2026cloudtrie,
-  author    = {Zheng Wu and Shiyu Liu and Ruixi Xie and Ming Gao and Zhipeng Wu and Lin Han and Xiao Chen and Fu Xiao},
+  author    = {Zheng Wu and Shiyu Liu and Ruixi Xie and Ming Gao and Zhan Wu and Lei Han and Xiaobai Chen and Fu Xiao},
   title     = {{CloudTrie}: An Uncertainty-Quantified Anomaly Detection Framework for Prefix Hijacking With Multisource Fusion},
   journal   = {IEEE Transactions on Instrumentation and Measurement},
   volume    = {75},
@@ -141,9 +161,14 @@
   doi       = {10.1109/TIM.2026.3657531}
 }
 
-% --- Kept: Wang et al. (IEEE TNSM, 2026) ---
+% --- CORRECTED: Wang et al. (IEEE TNSM)
+% 4th author corrected to "Yan Liu" (was "Yang Liu") per IEEE registered author
+% list (Crossref, DOI 10.1109/TNSM.2025.3631527): Zekang Wang, Fuxiang Yuan,
+% Han Qiu, Yan Liu, Xiangyang Luo. Note: DOI year-stem is 2025 (online-first
+% 2025, vol 23 / 2026 issue); the bib's year 2026 reflects the issue volume.
+% ---
 @article{wang2026largescale,
-  author    = {Zekang Wang and Fuxiang Yuan and Han Qiu and Yang Liu and Xiangyang Luo},
+  author    = {Zekang Wang and Fuxiang Yuan and Han Qiu and Yan Liu and Xiangyang Luo},
   title     = {Large-Scale {BGP} Routing Anomaly Detection Based on Graph Attention Auto-Encoder},
   journal   = {IEEE Transactions on Network and Service Management},
   volume    = {23},
@@ -219,4 +244,71 @@
   journal   = {arXiv preprint arXiv:2604.22513},
   year      = {2026},
   url       = {https://arxiv.org/abs/2604.22513}
+}
+
+% =============================================================================
+% NEW ENTRIES (verified 2025, BGP anomaly detection — journals + conferences)
+% =============================================================================
+
+% --- NEW: Latif-Mart{\'i}nez et al. (Computer Networks, 2025)
+% BGP anomaly detection leveraging the raw AS topology graph instead of
+% manually curated message features.
+% ---
+@article{latif2025topology,
+  author    = {Latif-Mart{\'i}nez, Hamid and Pailliss{\'e}, Jordi and Barlet-Ros, Pere and Cabellos-Aparicio, Albert},
+  title     = {BGP anomaly detection using the raw internet topology},
+  journal   = {Computer Networks},
+  volume    = {257},
+  pages     = {111753},
+  year      = {2025},
+  publisher = {Elsevier},
+  doi       = {10.1016/j.comnet.2025.111753}
+}
+
+% --- NEW: Scott et al. (Computer Networks, 2024/2025)
+% First application of Multidimensional Recurrence Quantification Analysis
+% (MdRQA) to groups of computer-controlled systems for BGP anomaly detection.
+% NOTE: DOI stem is 2024 (online-first 2024, issue volume in 2025); the bib
+% year 2025 follows the dispatched metadata — verify script cross-checks
+% against Crossref "issued".
+% ---
+@article{scott2025group,
+  author    = {Scott, Ben A. and Johnstone, Michael N. and Szewczyk, Patryk and Richardson, Steven},
+  title     = {BGP anomaly detection as a group dynamics problem},
+  journal   = {Computer Networks},
+  volume    = {256},
+  pages     = {110926},
+  year      = {2025},
+  publisher = {Elsevier},
+  doi       = {10.1016/j.comnet.2024.110926}
+}
+
+% --- NEW: Hakimi & Reed (ICIN 2025, IEEE)
+% Feature analysis/selection for BGP anomaly detection from RIPE RIS and
+% RouteViews data; detection latency ~7 min.
+% ---
+@inproceedings{hakimi2025feature,
+  author    = {Hakimi, Rifqy and Reed, Martin J.},
+  title     = {Feature Analysis and Selection for BGP Anomaly Detection},
+  booktitle = {2025 28th Conference on Innovation in Clouds, Internet and Networks (ICIN)},
+  pages     = {1--6},
+  year      = {2025},
+  publisher = {IEEE},
+  doi       = {10.1109/icin64016.2025.10942841}
+}
+
+% --- NEW: Wu et al. (Electronics, 2025)
+% GLBAD: graph-learning BGP anomaly detection under partial observation —
+% graph partitioning + graph autoencoder for topology inference.
+% ---
+@article{wu2025glbad,
+  author    = {Wu, Zheng and Zhou, Yaoyu and Wu, Junda},
+  title     = {GLBAD: Online BGP Anomaly Detection Under Partial Observation},
+  journal   = {Electronics},
+  volume    = {14},
+  number    = {24},
+  pages     = {4940},
+  year      = {2025},
+  publisher = {MDPI},
+  doi       = {10.3390/electronics14244940}
 }

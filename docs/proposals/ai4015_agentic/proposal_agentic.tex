@@ -166,7 +166,7 @@ To guarantee safety in production networks, formal verification engines like \te
 \textbf{Ciri} \cite{ciri2025icse} & 2025 (ICSE) & Few-shot prompt validator & Static code/config parser & Syntax check only; no dynamic network simulation. \\
 \textbf{NIKA} \cite{nika2025conext} & 2025 (CoNEXT NGNO) & ReAct troubleshooting agent & CLI commands, ping/traceroute & Open-loop arena; no pre-commit digital-twin verification. \\
 \textbf{RouteLLM} \cite{routellm2026} & 2026 (arXiv) & Fine-tuned domain LLM & Historical thread retrieval & Classification only; zero execution or remediation tools. \\
-\textbf{Batfish} \cite{foidl2020batfish} & 2020 (STVR) & Static control-plane simulator & None (Pure verification engine) & Validates invariants, but lacks autonomous repair synthesis. \\
+\textbf{Batfish} \cite{foidl2020batfish} & 2023 (ACM SIGCOMM) & Static control-plane simulator & None (Pure verification engine) & Validates invariants, but lacks autonomous repair synthesis. \\
 \midrule
 \textbf{Our Framework} & \textbf{2026 (AI 4015)} & \textbf{Event-Gated Triage Agent + Self-Repair} & \textbf{RPKI + PeeringDB + Looking Glass} & \textbf{Closed-loop Batfish pre-commit digital-twin verification ($K \le 3$).} \\
 \bottomrule

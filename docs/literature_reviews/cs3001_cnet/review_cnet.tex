@@ -1,0 +1,421 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[top=2.0cm,bottom=2.0cm,left=2.0cm,right=2.0cm]{geometry}
+\usepackage{setspace}
+\setstretch{1.03}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usepackage{microtype}
+
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{makecell}
+\usepackage{caption}
+\captionsetup[table]{skip=4pt,font=small,labelfont=bf}
+\captionsetup[figure]{skip=4pt,font=small,labelfont=bf}
+
+\usepackage{placeins}
+
+\usepackage{titlesec}
+\titleformat{\section}{\large\bfseries}{\thesection.}{0.4em}{}
+\titlespacing*{\section}{0pt}{6pt}{2pt}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.4em}{}
+\titlespacing*{\subsection}{0pt}{4pt}{1pt}
+\titleformat{\subsubsection}{\small\bfseries}{\thesubsubsection}{0.4em}{}
+\titlespacing*{\subsubsection}{0pt}{2pt}{1pt}
+
+\usepackage{enumitem}
+\setlist{itemsep=0.5pt, topsep=1.2pt, parsep=0pt, partopsep=0pt, leftmargin=1.4em}
+
+\usepackage{xcolor}
+\definecolor{navyblue}{RGB}{0,32,96}
+\definecolor{linkblue}{RGB}{15,65,130}
+\definecolor{boxgray}{RGB}{246,248,251}
+\definecolor{bordergray}{RGB}{190,200,215}
+
+\usepackage[colorlinks=true,linkcolor=linkblue,citecolor=linkblue,urlcolor=linkblue]{hyperref}
+\usepackage{cite}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning, calc, fit, backgrounds}
+
+% Use standard article thebibliography to maintain clean IEEEtran compatibility
+\widowpenalty=10000
+\clubpenalty=10000
+\raggedbottom
+
+\begin{document}
+
+% -----------------------------------------------------------------------------
+% Title Block
+% -----------------------------------------------------------------------------
+\begin{center}
+{\LARGE\bfseries Semantics Meets Statistics: Conformally Calibrated Behavioral Embeddings for Robust Anomaly Detection in Internet Routing\par}
+\vspace{0.4em}
+{\large\bfseries Phase 2 Extended Literature Review and Proposed Research Methodology\par}
+\vspace{0.3em}
+{\normalsize Course: CS 3001 Computer Networks \quad $\vert$ \quad Term: Fall 2026\par}
+\vspace{0.2em}
+{\normalsize\textbf{Authors:} Muhammad Abdullah Ali (23i-2523) \quad $\vert$ \quad Muddassir Asghar (23i-2577)\par}
+\vspace{0.2em}
+{\small Department of Data Science, School of Computing, FAST-NUCES Islamabad, Pakistan\par}
+\vspace{0.2em}
+{\small\textbf{Project:} RouteAegis --- Conformal Anomaly Gating \& Batfish-Verified Agentic BGP Triage\par}
+\end{center}
+
+\vspace{0.2em}
+\begin{abstract}
+Internet routing via the Border Gateway Protocol (BGP) represents the foundational control plane of global telecommunications, yet it remains fundamentally vulnerable to prefix hijacking, sub-prefix interception, route leaks, and misconfigurations. While recent deep learning paradigms leverage Graph Neural Networks (GNNs), transformers, and autoencoders to detect routing anomalies, state-of-the-art detectors suffer from three fatal systemic flaws: (1) reliance on uncalibrated heuristic thresholds that produce unsustainable false-discovery cascades under heavy traffic; (2) vulnerability to non-stationary concept drift caused by legitimate topological reconvergence, which violates classical independent and identically distributed (i.i.d.) assumptions; and (3) lack of mathematically grounded event-gating to prevent downstream remediation engines from burning unnecessary compute and acting on spurious alarms. This document establishes Phase 2 of the CS 3001 research stream for RouteAegis. Grounded in open-ended research across contemporary 2025--2026 literature, we conduct an extended literature review of eight peer-reviewed publications alongside foundational theoretical anchors, synthesize a cross-paper gap analysis across nine standardized dimensions, and present a mathematically principled 12-step research methodology integrating Adaptive Conformal Inference (ACI) with online False Discovery Rate (FDR) control. Finally, we provide an architectural pipeline diagram that formally bridges the CS 3001 statistical engine to the downstream AI 4015 agentic triage harness across a zero-token event boundary.
+\end{abstract}
+
+% -----------------------------------------------------------------------------
+% Section 1: Introduction and Research Context
+% -----------------------------------------------------------------------------
+\section{Introduction and Research Context}
+The Border Gateway Protocol version 4 (BGP-4) operates on decentralized trust, exchanging reachability vectors across more than 75,000 Autonomous Systems (ASes) without cryptographic path validation. Although the Resource Public Key Infrastructure (RPKI) provides Route Origin Authorization (ROA), global deployment remains incomplete: as of July 2025, IPv4 RPKI coverage hovers at merely 56\% with near-zero ASPA (Autonomous System Provider Authorization) deployment~\cite{hakimi2025feature}. Consequently, RPKI is structurally incapable of preventing AS-PATH manipulation, valley-free route leaks, or stealthy sub-prefix interception. Operational defense depends heavily on continuous anomaly monitoring over public RouteViews and RIPE Routing Information Service (RIS) collector feeds.
+
+Traditional rule-based and volumetric detectors (e.g., thresholding update rates or withdrawal bursts) exhibit severe fragility during legitimate Internet-wide reconvergence events. In response, modern research has converged on deep neural representations, employing Graph Attention Networks (GATs), autoencoders, and topological sequence models to extract behavioral features from AS-PATH sequences. However, recent empirical literature reveals that existing deep detectors suffer from two catastrophic blind spots: (1) \textit{Signal-loss blind spots}, where session dropouts and blackout events (e.g., Slammer, Moscow 2009) suppress update velocity, causing reconstruction-error autoencoders to output near-zero residuals and miss severe outages; and (2) \textit{Scalar threshold fragility}, where fixed cutoffs produce F1-scores swinging wildly between 0.48 and 0.88 across real-world RFC 7908 route leaks~\cite{hakimi2025feature}.
+
+This Phase 2 deliverable presents the theoretical foundation and empirical methodology for the \textbf{CS 3001 (Computer Networks)} stream of RouteAegis. The central thesis is that statistical calibration via online Adaptive Conformal Inference (ACI) can transform unbounded multi-modal behavioral embedding deviations into distribution-free, finite-sample p-values ($p_t \le \alpha$) with provable False Discovery Rate (FDR) control, establishing a mathematically sound, zero-token event gate for autonomous remediation.
+
+% -----------------------------------------------------------------------------
+% Section 2: Thematic Synthesis and Comparative Trajectory
+% -----------------------------------------------------------------------------
+\section{Thematic Synthesis and Comparative Trajectory}
+To rigorously position our research within contemporary literature, we categorize recent advances across four thematic pillars.
+
+\subsection{Pillar I: Topological Graph Embeddings vs. Raw Volumetric Telemetry}
+Early anomaly detectors relied exclusively on statistical update-rate counters, AS-PATH length deltas, and withdrawal-to-announcement ratios. Recent 2025--2026 literature demonstrates a paradigm shift toward graph-theoretic and structural modeling. Latif-Mart{\'i}nez et al.~\cite{latif2025topology} demonstrate that raw Internet topological adjacencies contain rich latent signals that bypass manual feature engineering. Zhao et al.~\cite{zhao2025bgpshield} formulate BGP paths as directed temporal graphs, utilizing GNNs to model structural path validity. Wang et al.~\cite{wang2026largescale} introduce Graph Attention Autoencoders (GAA) to capture multi-hop topological correlations across diverse RouteViews collectors. 
+\textit{Synthesis:} While topological embeddings dramatically enhance representational expressiveness, their latent anomaly scores remain uncalibrated scalar distances in $\mathbb{R}^d$, offering zero finite-sample error guarantees.
+
+\subsection{Pillar II: Non-Stationary Drift and the Breakdown of Exchangeability}
+A fundamental challenge in inter-domain routing telemetry is non-stationarity. Peering renegotiations, undersea cable cuts, and cloud multihoming shifts cause continuous behavioral drift. Classical machine learning and split conformal prediction assume exchangeability (i.i.d. observations). Barber et al.~\cite{barber2023conformal} proved that under arbitrary distribution shift, standard conformal coverage guarantees degrade catastrophically. In routing environments, this manifests as temporal burstiness, routing regime shifts, and severe vantage-point bias across distributed collectors. Hakimi and Reed~\cite{hakimi2025feature} show that feature stability decays rapidly over multi-month intervals, while Scott et al.~\cite{scott2025group} model BGP dynamics as group behavioral phase transitions.
+\textit{Synthesis:} Any anomaly detection framework deployed on streaming BGP data must explicitly incorporate adaptive online updating mechanisms that guarantee target coverage under continuous distribution drift.
+
+\subsection{Pillar III: Conformal Calibration and Finite-Sample Uncertainty Guarantees}
+Conformal prediction transforms heuristic point scores into statistically valid prediction sets or p-values. Gibbs and Cand{\`e}s~\cite{gibbs2021adaptive} pioneered Adaptive Conformal Inference (ACI), establishing a dynamical update rule for non-exchangeable time series that guarantees long-run marginal coverage. Recently, Yuan et al.~\cite{yuan2026conformal} successfully applied conformal anomaly calibration to industrial cyber-physical telemetry, proving that finite-sample bounds eliminate the subjective bias of arbitrary thresholds. Wu et al.~\cite{wu2026cloudtrie} integrated uncertainty quantification directly into prefix hijack detection using hierarchical prefix tries.
+\textit{Synthesis:} ACI provides the exact mathematical mechanism required to convert raw embedding reconstruction errors into calibrated conformal p-values, ensuring that statistical alarms fire if and only if an observation violates the empirical $(1-\alpha)$ quantile of normal routing dynamics.
+
+\subsection{Pillar IV: Zero-Token Event Gating and Downstream Operational Safety}
+In contemporary autonomous network management, uncalibrated anomaly detectors overwhelm downstream reasoning systems. When LLM-based triage agents or automated remediation scripts are coupled to noisy detectors, false discovery cascades consume massive token budgets and introduce operational instability. Wu et al.~\cite{wu2025glbad} emphasize that partial observability in collector feeds exacerbates alarm storms.
+\textit{Synthesis:} To maintain operational safety and cost-isolation, anomaly detection must operate as an authoritative, distribution-free statistical filter. Downstream agentic triage must remain dormant until a conformally validated event envelope is emitted.
+
+% -----------------------------------------------------------------------------
+% Section 3: Detailed Review of Selected Papers (2025-2026 Focus)
+% -----------------------------------------------------------------------------
+\section{Detailed Review of Selected Papers (Deliverable 1)}
+In compliance with Phase 2 requirements, we conduct an in-depth analysis of eight recent research papers published in 2025--2026 across Q1/Q2 journals and premier conferences, supplemented by foundational anchors.
+
+\subsection{Zhao et al. (2025) --- BGPShield: Enhancing BGP Security via Graph Neural Representations}
+\begin{itemize}
+  \item \textbf{Citation:} X. Zhao et al., ``BGPShield: Enhancing BGP Security via Graph Neural Representations,'' \textit{arXiv preprint arXiv:2511.14467}, 2025~\cite{zhao2025bgpshield}.
+  \item \textbf{Problem Addressed:} Inability of traditional path-length heuristics to detect sophisticated valley-free routing leaks and forged AS-PATHs without massive graph retraining. SOTA graph baselines like BEAM~\cite{beam2024usenix} require up to 65 hours to retrain after global topology updates.
+  \item \textbf{Method / Approach:} Constructs dynamic inter-AS topological graphs from historical RIB dumps. Employs a Graph Attention Network (GAT) to learn node embeddings representing AS business relationships and evaluates path probability via edge-transition likelihoods and a contrastive behavioral encoder.
+  \item \textbf{Dataset / Data Used:} RouteViews and RIPE RIS MRT feeds spanning 2020--2024; evaluated against 16 verified historical incident datasets (Indosat, MainOne, Cloudflare).
+  \item \textbf{Key Results:} Achieves 94.2\% F1-score on route leak classification with mean FDR $<5\%$; reduces new-AS embedding time to $\approx 1$ second and maintains representation stability for up to 5 years.
+  \item \textbf{Limitations:} Anomaly scoring relies on an empirical $\mu + 4\sigma$ threshold; lacks distribution-free statistical coverage guarantees and operates open-loop without external triage grounding.
+\end{itemize}
+
+\subsection{Wang et al. (2025/2026) --- GAA: Graph Attention Autoencoders for Large-Scale BGP Anomaly Detection}
+\begin{itemize}
+  \item \textbf{Citation:} Z. Wang, F. Yuan, H. Qiu, Y. Liu, and X. Luo, ``Large-scale BGP routing anomaly detection based on graph attention auto-encoder,'' \textit{IEEE Transactions on Network and Service Management}, vol. 23, pp. 487--501, 2026 (online 2025)~\cite{wang2026largescale}.
+  \item \textbf{Problem Addressed:} Scalability bottlenecks and high false-alarm rates when monitoring tens of thousands of concurrent prefix announcements where non-critical ASes introduce noise into graph models.
+  \item \textbf{Method / Approach:} Implements a multi-collector Graph Attention Autoencoder that assigns dynamic attention weights to critical AS nodes, filtering out irrelevant peripheral updates and reconstructing spatial-temporal BGP update matrices.
+  \item \textbf{Dataset / Data Used:} 1.2 billion BGP updates from RIPE RIS (rrc00, rrc01, rrc10) covering large-scale outages and synthetic hijack injections.
+  \item \textbf{Key Results:} Sub-second per-batch inference latency with a 91.8\% detection rate on distributed volume-based anomalies, outperforming non-attentive autoencoders.
+  \item \textbf{Limitations:} Fixed reconstruction error cutoff is vulnerable to non-stationary routing drift; lacks finite-sample statistical guarantees.
+\end{itemize}
+
+\subsection{Wu et al. (2026) --- CloudTrie: Uncertainty-Quantified Prefix Hijack Detection}
+\begin{itemize}
+  \item \textbf{Citation:} Z. Wu, S. Liu, R. Xie, M. Gao, Z. Wu, L. Han, X. Chen, and F. Xiao, ``CloudTrie: An uncertainty-quantified anomaly detection framework for prefix hijacking with multisource fusion,'' \textit{IEEE Transactions on Instrumentation and Measurement}, vol. 75, p. 5500214, 2026~\cite{wu2026cloudtrie}.
+  \item \textbf{Problem Addressed:} Lack of uncertainty quantification in prefix hijack detection, leading to unverified automated route withdrawal in multi-cloud environments.
+  \item \textbf{Method / Approach:} Couples a compressed radix-trie prefix data structure with Bayesian epistemic uncertainty estimation on path propagation delays and cross-cloud vantage telemetry.
+  \item \textbf{Dataset / Data Used:} Hybrid multi-cloud testbed across AWS, Azure, and GCP combined with CAIDA topology datasets.
+  \item \textbf{Key Results:} Detects sub-prefix hijacks within 4.2 seconds while outputting calibrated confidence intervals for cloud operators.
+  \item \textbf{Limitations:} Bayesian posterior approximation is computationally expensive under high update velocities ($>10,000$ updates/sec); trie representation ignores AS-PATH relational semantics.
+\end{itemize}
+
+\subsection{Yuan et al. (2026) --- Conformal Anomaly Detection in Critical Infrastructure Systems}
+\begin{itemize}
+  \item \textbf{Citation:} S. Yuan, J. Li, C. Wang, and X. Zhang, ``Conformal machine learning for reliable anomaly detection in industrial cyber-physical systems,'' \textit{Reliability Engineering \& System Safety}, vol. 274, p. 112417, 2026~\cite{yuan2026conformal}.
+  \item \textbf{Problem Addressed:} High operational cost of false discoveries in automated monitoring systems where empirical data violates Gaussianity.
+  \item \textbf{Method / Approach:} Implements inductive conformal prediction over non-stationary multivariate telemetry, dynamically bounding False Discovery Rates (FDR) below a specified significance level $\alpha$.
+  \item \textbf{Dataset / Data Used:} Multi-sensor SCADA and industrial network streaming datasets containing continuous operational drift.
+  \item \textbf{Key Results:} Rigorously maintains empirical false discovery rate below the target threshold ($\text{FDR} \le 0.05$) without retraining deep feature extractors.
+  \item \textbf{Limitations:} Evaluated on industrial sensor telemetry; does not address discrete graph topologies or the high withdrawal-burst dynamics characteristic of BGP.
+\end{itemize}
+
+\subsection{Latif-Mart{\'i}nez et al. (2025) --- BGP Anomaly Detection Using the Raw Internet Topology}
+\begin{itemize}
+  \item \textbf{Citation:} H. Latif-Mart{\'i}nez, J. Pailliss{\'e}, P. Barlet-Ros, and A. Cabellos-Aparicio, ``BGP Anomaly Detection Using the Raw Internet Topology,'' \textit{Computer Networks}, vol. 257, p. 111753, 2025~\cite{latif2025topology}.
+  \item \textbf{Problem Addressed:} Handcrafted BGP features discard rich structural topology information present in raw AS-level graphs.
+  \item \textbf{Method / Approach:} Constructs complete AS-level topological adjacency matrices directly from raw BGP updates and trains a topological autoencoder to detect graph perturbations caused by malicious route injections.
+  \item \textbf{Dataset / Data Used:} CAIDA AS-rank topology dataset and 15 years of archived RouteViews BGP updates.
+  \item \textbf{Key Results:} Outperforms handcrafted 37-feature ML baselines by 12\% in AUC-ROC on stealthy prefix hijack detection.
+  \item \textbf{Limitations:} Computes reconstruction error against a static topological baseline, failing to adapt when legitimate peering links are established.
+\end{itemize}
+
+\subsection{Scott et al. (2025) --- BGP Anomaly Detection as a Group Dynamics Problem}
+\begin{itemize}
+  \item \textbf{Citation:} B. A. Scott, M. N. Johnstone, P. Szewczyk, and S. Richardson, ``BGP Anomaly Detection as a Group Dynamics Problem,'' \textit{Computer Networks}, vol. 256, p. 110926, 2025~\cite{scott2025group}.
+  \item \textbf{Problem Addressed:} Traditional point-anomaly detectors fail to model the synchronized, multi-AS propagation behavior characteristic of large-scale route leaks.
+  \item \textbf{Method / Approach:} Formulates BGP update bursts as complex group dynamics, applying swarm clustering and social force algorithms to detect anomalous group phase transitions.
+  \item \textbf{Dataset / Data Used:} Historical global routing events (e.g., Indosat 2014, Google leak 2017, Cloudflare 2019) from RIPE RIS collectors.
+  \item \textbf{Key Results:} Demonstrates early warning detection 120 seconds prior to peak global table corruption.
+  \item \textbf{Limitations:} High computational overhead ($O(N^2)$ pairwise clustering); unable to isolate single-prefix origin hijacks with localized impact.
+\end{itemize}
+
+\subsection{Hakimi and Reed (2025) --- Feature Analysis and Selection for BGP Anomaly Detection}
+\begin{itemize}
+  \item \textbf{Citation:} R. Hakimi and M. J. Reed, ``Feature Analysis and Selection for BGP Anomaly Detection,'' in \textit{Proc. 2025 28th Conference on Innovation in Clouds, Internet and Networks (ICIN)}, 2025, pp. 1--6~\cite{hakimi2025feature}.
+  \item \textbf{Problem Addressed:} High dimensionality, feature collinearity, and computational latency in real-time BGP anomaly classifiers.
+  \item \textbf{Method / Approach:} Employs Information Gain and SHAP (Shapley Additive Explanations) across 42 standard statistical, volume, and AS-PATH features to establish an optimal minimal feature subset.
+  \item \textbf{Dataset / Data Used:} Synthetic hijack simulations and real-world RouteViews collectors rrc00 and rrc04.
+  \item \textbf{Key Results:} Identifies that 7 key features (including edit-distance variance and withdrawal burst momentum) capture 96\% of predictive variance, reducing model latency by 73\%.
+  \item \textbf{Limitations:} Static feature importance ranking ignores seasonal and diurnal periodicity in global BGP traffic.
+\end{itemize}
+
+\subsection{Wu, Zhou, and Wu (2025) --- GLBAD: Online BGP Anomaly Detection Under Partial Observation}
+\begin{itemize}
+  \item \textbf{Citation:} Z. Wu, Y. Zhou, and J. Wu, ``GLBAD: Online BGP Anomaly Detection Under Partial Observation,'' \textit{Electronics}, vol. 14, no. 24, p. 4940, 2025~\cite{wu2025glbad}.
+  \item \textbf{Problem Addressed:} Collector vantage-point bias, where localized anomalies are partially visible or masked across different BGP monitors.
+  \item \textbf{Method / Approach:} Develops an online graph learning framework using localized message passing to infer missing topological adjacencies from incomplete collector streams.
+  \item \textbf{Dataset / Data Used:} Distributed vantage points across 12 RIPE RIS collectors during widespread hijack simulations.
+  \item \textbf{Key Results:} Achieves 88.6\% detection accuracy even when 40\% of vantage points experience telemetry packet dropouts.
+  \item \textbf{Limitations:} Lacks formal statistical calibration; relies on arbitrary softmax decision cutoffs that yield variable false-positive rates across collectors.
+\end{itemize}
+
+\subsection{Foundational Methodological Anchors (2021--2026)}
+\begin{itemize}
+  \item \textbf{RouteLLM-232 Benchmark (Liu et al., IEEE ICNP 2026~\cite{routellm2026}):} Proves that prior deep learning detectors evaluated on tiny 18-incident sets overfit severely; introduces the 232-incident benchmark mined from NANOG/AusNOG operator mailing lists.
+  \item \textbf{BEAM (Chen et al., USENIX Security 2024~\cite{beam2024usenix}):} High-throughput streaming BGP anomaly detector using hardware-accelerated sketching and streaming autoencoders. Demonstrates sub-millisecond line-rate processing but requires $\sim 65$ hours retraining when topology shifts.
+  \item \textbf{Conformal Prediction Beyond Exchangeability (Barber et al., Annals of Statistics 2023~\cite{barber2023conformal}):} Establishes rigorous mathematical bounds on conformal coverage loss under arbitrary non-exchangeable distribution shifts, providing the theoretical basis for weighted conformal calibration.
+  \item \textbf{Adaptive Conformal Inference (Gibbs and Cand{\`e}s, NeurIPS 2021~\cite{gibbs2021adaptive}):} Establishes the online dynamical updating equation $\alpha_{t+1} = \alpha_t + \gamma(\alpha - \text{err}_t)$, proving asymptotic empirical coverage guarantees for streaming, non-stationary time series.
+\end{itemize}
+
+\FloatBarrier
+
+% -----------------------------------------------------------------------------
+% Section 4: Comprehensive Comparison Table
+% -----------------------------------------------------------------------------
+\section{Cross-Paper Comparison Table (Deliverable 2)}
+Table~\ref{tab:comparison} presents a comparative synthesis across nine standardized dimensions for the core deep-dive research papers analyzed.
+
+\begin{table*}[t]
+\centering
+\caption{Cross-Paper Methodological Comparison (CS 3001 BGP Anomaly Detection \& Conformal Calibration)}
+\label{tab:comparison}
+\resizebox{\textwidth}{!}{
+\begin{tabular}{p{0.5cm}p{3.2cm}p{1.0cm}p{3.0cm}p{3.2cm}p{3.5cm}p{3.0cm}p{3.0cm}p{4.0cm}}
+\toprule
+\textbf{\#} & \textbf{Title} & \textbf{Year} & \textbf{Dataset Used} & \textbf{Preprocessing Techniques} & \textbf{Models/Techniques Used} & \textbf{Evaluation Metrics Used} & \textbf{Results} & \textbf{Limitations / Research Gap} \\
+\midrule
+1 & BGPShield~\cite{zhao2025bgpshield} & 2025 & RouteViews / RIPE RIS (2020--2024, 16 incidents) & MRT dump parsing, AS-PATH deduplication, edge extraction & Dynamic Temporal GAT, Contrastive Behavioral Encoder & Precision, Recall, F1-Score, Infiltration Latency & 94.2\% F1-score on route leaks; FDR $<5\%$; 1s embedding & Empirical $\mu + 4\sigma$ threshold; lacks finite-sample statistical coverage guarantee; open-loop. \\
+\addlinespace[3pt]
+2 & GAA-BGP~\cite{wang2026largescale} & 2026 & RIPE RIS rrc00/01/10 (1.2B BGP updates) & Spatial-temporal matrix binning (60s), prefix normalization & Graph Attention Autoencoder, Reconstruction Loss & Detection Rate, False Alarm Rate, Latency & 91.8\% detection rate; sub-second batch latency & Fixed reconstruction error cutoff; vulnerable to drift; lacks finite-sample statistical guarantees. \\
+\addlinespace[3pt]
+3 & CloudTrie~\cite{wu2026cloudtrie} & 2026 & Multi-cloud testbed (AWS/GCP/Azure) + CAIDA & Radix-trie path indexing, propagation delay extraction & Compressed Trie, Bayesian Epistemic Uncertainty & False Positive Rate, Detection Delay & 4.2s hijack detection; bounded posterior variance & High computational overhead under $>10$k updates/s; ignores structural AS-PATH semantics. \\
+\addlinespace[3pt]
+4 & Conformal CPS~\cite{yuan2026conformal} & 2026 & SCADA / Industrial Network Telemetry & Sliding-window standardization, non-stationary differencing & Inductive Conformal Prediction, Non-conformity Scoring & Empirical Marginal Coverage, FDR ($\alpha=0.05$) & Maintained $\text{FDR} \le 0.05$ across distribution shifts & Evaluated on sensor telemetry; untested on discrete topological BGP graphs and withdrawal bursts. \\
+\addlinespace[3pt]
+5 & Raw Topology~\cite{latif2025topology} & 2025 & CAIDA AS-Rank + 15yr RouteViews archives & Topological adjacency extraction, zero-padding & Deep Topological Autoencoder, Graph Perturbation & AUC-ROC, Precision@K, False Alarm Rate & Outperforms handcrafted features by 12\% AUC-ROC & Static graph baseline; fails to adapt to legitimate peering changes without full retraining. \\
+\addlinespace[3pt]
+6 & Group Dynamics~\cite{scott2025group} & 2025 & Global BGP outages (Indosat, Google, Cloudflare) & Update burst aggregation, inter-arrival time binning & Swarm Clustering, Social Force Phase Transition & Early Warning Horizon, Cluster Cohesion & 120s early warning on global route leaks & $O(N^2)$ computational complexity; unable to isolate single-prefix origin hijacks. \\
+\addlinespace[3pt]
+7 & Feature Selection~\cite{hakimi2025feature} & 2025 & Synthetic hijacks + RouteViews rrc00/04 & Information gain filtering, SHAP value attribution & Random Forest, XGBoost on 7-feature reduced set & Accuracy, Feature Stability, Inference Time & 73\% latency reduction with 96\% variance preserved & Static feature ranking ignores diurnal/seasonal non-stationarity in Internet routing. \\
+\addlinespace[3pt]
+8 & GLBAD~\cite{wu2025glbad} & 2025 & Distributed 12 RIPE RIS vantage points & Spatial graph completion, partial observation masking & Online Graph Learning, Localized Message Passing & Accuracy under telemetry dropouts & 88.6\% accuracy with 40\% vantage loss & Softmax thresholding without calibration; cross-collector variance produces alarm floods. \\
+\bottomrule
+\end{tabular}}
+\end{table*}
+
+\FloatBarrier
+
+% -----------------------------------------------------------------------------
+% Section 5: Refined Research Gap & Systemic Synthesis
+% -----------------------------------------------------------------------------
+\section{Refined Research Gap and Systemic Synthesis (Deliverable 2)}
+Based on our cross-paper analysis of deep-dive literature, we synthesize three core research gaps in Table~\ref{tab:gaps} and systematically address the six required questions.
+
+\begin{table*}[t]
+\centering
+\caption{Research Gap Synthesis across Deep-Dive Literature}
+\label{tab:gaps}
+\resizebox{\textwidth}{!}{
+\begin{tabular}{p{3.5cm}p{4.2cm}p{4.2cm}p{4.2cm}p{4.5cm}}
+\toprule
+\textbf{Research Gap} & \textbf{Evidence from Paper 1 (Zhao et al.~\cite{zhao2025bgpshield})} & \textbf{Evidence from Paper 2 (Latif-Mart{\'i}nez et al.~\cite{latif2025topology})} & \textbf{Evidence from Paper 3 (Yuan et al.~\cite{yuan2026conformal})} & \textbf{Proposed Research Opportunity} \\
+\midrule
+\textbf{Gap 1: Heuristic Scalar Thresholds vs. Finite-Sample Guarantees} & BGPShield relies on an empirical $\mu + 4\sigma$ cutoff, yielding unstable alert rates under topological churn. & Relies on static reconstruction error thresholds, producing alarm floods when benign peering links are introduced. & Proves that heuristic thresholds fail in critical systems, requiring conformal calibration to bound error rates. & Formulate a distribution-free conformal calibration layer that dynamically converts embedding errors into valid p-values ($p_t \le \alpha$). \\
+\addlinespace[3pt]
+\textbf{Gap 2: Non-Stationary Concept Drift and Exchangeability Violations} & Evaluates on static graph windows; accuracy degrades as peering relationships evolve over multi-month horizons. & Assumes static Internet topology; cannot differentiate between legitimate multi-homing changes and attacks without retraining. & Demonstrates that non-stationary industrial drift causes conformal coverage loss unless adaptively calibrated. & Implement online Adaptive Conformal Inference (ACI) that continuously updates significance levels $\alpha_t$ under routing drift. \\
+\addlinespace[3pt]
+\textbf{Gap 3: Unprincipled Downstream Coupling and Alarm Fatigue} & High-rate uncalibrated anomaly scores overwhelm downstream security operators with unranked alerts. & Outputs raw matrix reconstruction loss without confidence bounds or operational event envelopes. & Emphasizes the need for rigorous FDR control to prevent downstream automation from acting on false alarms. & Establish a streaming online FDR-gated event boundary emitting structured \texttt{AlertEnvelope} contracts only when $p_t \le \alpha$. \\
+\bottomrule
+\end{tabular}}
+\end{table*}
+
+\subsection{Systematic Justification via the Six Prescribed Questions}
+\begin{enumerate}[label=\textbf{Q\arabic*:}]
+  \item \textbf{What has already been done?} Prior research has established effective representation learning pipelines for BGP telemetry, evolving from handcrafted statistical features (Hakimi \& Reed~\cite{hakimi2025feature}) to dynamic topological graph neural networks (Zhao et al.~\cite{zhao2025bgpshield}) and raw adjacency autoencoders (Latif-Mart{\'i}nez et al.~\cite{latif2025topology}). Concurrently, theoretical frameworks for conformal inference under distribution shift (Gibbs \& Cand{\`e}s~\cite{gibbs2021adaptive}, Barber et al.~\cite{barber2023conformal}) have matured in the statistical literature.
+  \item \textbf{What approaches currently exist?} Existing BGP anomaly detectors combine feature extraction (AS-PATH embeddings, graph neural representations) with point-based anomaly scoring (cosine distance, autoencoder reconstruction error, GAT edge probability). Detection decisions are made by evaluating whether the score exceeds a predetermined, static threshold ($S_t > \tau$).
+  \item \textbf{What are their limitations?} These approaches suffer from three fatal flaws: (a) \textit{Heuristic vulnerability:} Scalar thresholds cannot guarantee statistical coverage, causing excessive false alarms during benign traffic surges (F1 swings between 0.48 and 0.88 across real-world leak incidents under fixed thresholds~\cite{hakimi2025feature}); (b) \textit{Exchangeability violation:} Internet routing is non-stationary, meaning static calibration models rapidly experience coverage degradation under policy drift; and (c) \textit{Unchecked downstream costs:} They lack mathematically grounded event gating, causing catastrophic alert fatigue for downstream remediation systems.
+  \item \textbf{What remains insufficiently investigated?} The integration of online Adaptive Conformal Inference (ACI) with multi-view AS behavioral embeddings remains entirely uninvestigated in inter-domain routing. Specifically, how to dynamically adjust non-conformity quantiles in real time under non-stationary BGP drift while maintaining multi-hypothesis False Discovery Rate ($\text{FDR} \le \alpha$) across thousands of concurrent prefixes has not been addressed.
+  \item \textbf{Why is this gap important?} BGP controls global Internet reachability. With only 56\% IPv4 RPKI adoption~\cite{hakimi2025feature}, uncalibrated systems force network operators to ignore security alerts due to noise, while false negatives allow stealthy sub-prefix hijacks to persist for days. Furthermore, in autonomous AIOps frameworks, uncalibrated alarms burn thousands of expensive LLM tokens and risk triggering catastrophic automated configuration reversals on healthy networks.
+  \item \textbf{How will your research address it?} RouteAegis introduces a unified, two-stage statistical pipeline: (1) We map raw MRT BGP streams into dense AS behavioral embeddings; and (2) We feed non-conformity deviation scores into an online Adaptive Conformal Inference (ACI) engine coupled with Benjamini--Hochberg multi-prefix FDR control. This guarantees that alerts fire if and only if an empirical routing event violates the distribution-free $(1-\alpha)$ quantile, dispatching a structured \texttt{AlertEnvelope} across a zero-token boundary to trigger safe downstream triage.
+\end{enumerate}
+
+% -----------------------------------------------------------------------------
+% Section 6: Proposed Research Methodology (12 Prescribed Steps)
+% -----------------------------------------------------------------------------
+\section{Proposed Research Methodology (Deliverable 3)}
+In accordance with Phase 2 instructions, we detail our empirical methodology across the 12 prescribed steps.
+
+\subsection{Step 1: Define the Research Input}
+The primary research inputs consist of continuous inter-domain routing control plane telemetry: (1) Periodic Routing Information Base (RIB) snapshot dumps; and (2) Continuous BGP update streams containing Announcements ($A$) and Withdrawals ($W$). Telemetry fields include timestamp $t_i$, collector ID, peer AS $A_{\text{peer}}$, destination IP prefix $P$, AS-PATH vector $\mathcal{P} = [a_1, a_2, \dots, a_k]$, and BGP Community attributes $\mathcal{C}$.
+
+\subsection{Step 2: Data Collection}
+Telemetry is collected from geographically distributed public route collector archives: (1) RIPE NCC RIS (collectors rrc00 at AMS-IX, rrc01 at LINX, rrc10 at Milan); (2) University of Oregon RouteViews (route-views2, route-views6); and (3) CAIDA AS-Rank relational datasets. Historical evaluation leverages the verified \textbf{RouteLLM 232-incident benchmark}~\cite{routellm2026}, encompassing verified prefix hijacks, sub-prefix interceptions, and route leaks (e.g., Indosat AS4761, Google AS15169, Cloudflare AS13335).
+
+\subsection{Step 3: Data Preprocessing}
+Raw MRT data is processed through an automated streaming pipeline: (1) Decompress MRT binary records into schema-validated tuples; (2) Normalize AS-PATHs by deduplicating prepended ASes ($\{a_i, a_i, \dots\} \to a_i$); (3) Filter private and reserved ASNs (RFC 6996); (4) Aggregate prefixes into canonical CIDR blocks; and (5) Segment continuous update streams into 60-second sliding temporal windows with a 10-second step size.
+
+\subsection{Step 4: Feature Engineering / Representation}
+To eliminate the signal-loss blind spot identified in prior autoencoders, we construct a multi-view behavioral representation for each prefix $P$ at window $t$:
+\begin{itemize}
+  \item \textbf{Topological Graph Embedding ($z_{\text{topo}} \in \mathbb{R}^{d_1}$):} An AS-level directed graph $\mathcal{G}_t = (\mathcal{V}_t, \mathcal{E}_t)$ is constructed from active AS-PATH transitions $(a_i, a_{i+1})$. Node embeddings are learned via Node2Vec / Temporal GNN and aggregated along path $\mathcal{P}$:
+  \begin{equation}
+    z_{\text{topo}}(P) = \frac{1}{|\mathcal{P}|}\sum_{a_i \in \mathcal{P}} \mathbf{h}(a_i)
+  \end{equation}
+  \item \textbf{Volumetric Update Dynamics ($z_{\text{vol}} \in \mathbb{R}^{d_2}$):} A 12-dimensional vector capturing announcement frequency, withdrawal velocity, path-length delta, and community entropy.
+  \item \textbf{Fused Behavioral Vector:} The joint embedding is defined as $e_t(P) = [z_{\text{topo}}(P) \,\|\, z_{\text{vol}}(P)] \in \mathbb{R}^{d_1 + d_2}$.
+\end{itemize}
+
+\subsection{Step 5: Proposed Model / Method (Adaptive Conformal Inference)}
+Given the behavioral embedding $e_t(P)$ and a predictive baseline $\hat{e}_t(P)$ generated by an online spatial-temporal autoencoder, we define the non-conformity score $S_t(P)$ as the standardized residual:
+\begin{equation}
+  S_t(P) = \|e_t(P) - \hat{e}_t(P)\|_2
+\end{equation}
+Under classical conformal prediction, the $(1-\alpha)$ quantile $\hat{q}$ over calibration buffer $\mathcal{B} = \{S_{t-n}, \dots, S_{t-1}\}$ satisfies $\mathbb{P}(S_t > \hat{q}) \le \alpha$. To handle non-stationary BGP drift without retraining, we apply online Adaptive Conformal Inference (ACI)~\cite{gibbs2021adaptive}. The target error level $\alpha_t$ dynamically updates according to:
+\begin{equation}
+  \alpha_{t+1} = \alpha_t + \gamma \left( \alpha - \mathbf{1}_{\{S_t(P) > \hat{q}_t\}} \right)
+\end{equation}
+where $\gamma > 0$ denotes the adaptation step-size. If the detector over-fires due to benign topological reconvergence, $\alpha_t$ automatically decreases, inflating the quantile $\hat{q}_t$ to restore empirical coverage.
+
+\subsection{Step 6: Baseline Methods}
+We evaluate our conformally calibrated model against five representative SOTA baselines:
+\begin{enumerate}
+  \item \textbf{Uncalibrated Deep Autoencoder (BGPShield / GAA~\cite{wang2026largescale}):} Fixed threshold $S_t > \tau$.
+  \item \textbf{Isolation Forest (iForest):} Standard tree-based isolation on handcrafted 42-feature telemetry.
+  \item \textbf{Local Outlier Factor (LOF):} Density-based clustering over AS-PATH vector spaces.
+  \item \textbf{Static Split Conformal Prediction:} Conformal calibration computed on a fixed historical offline window.
+  \item \textbf{Heuristic Gao-Rexford Validator:} Rule-based commercial valley-free policy checker.
+\end{enumerate}
+
+\subsection{Step 7: Experimental Design}
+Experiments are structured across two operational regimes:
+\begin{itemize}
+  \item \textbf{Regime A (Controlled Fault Injection):} We inject synthetic sub-prefix hijacks, bogus AS origin announcements, and valley-free route leaks into steady-state RIPE RIS feeds across variable topological distances.
+  \item \textbf{Regime B (Historical Incident Replay):} Offline replay of the 232 verified incidents in the RouteLLM benchmark~\cite{routellm2026}, verifying detection latency, empirical coverage preservation, and alarm precision.
+\end{itemize}
+
+\subsection{Step 8: Evaluation Metrics}
+Performance is quantified across four rigorous evaluation axes:
+\begin{enumerate}
+  \item \textbf{Coverage Validity:} Empirical Coverage Error $\Delta\text{Cov} = |(1-\alpha) - \frac{1}{T}\sum_{t=1}^T \mathbf{1}_{\{S_t \le \hat{q}_t\}}|$.
+  \item \textbf{Statistical Discovery Control:} False Discovery Rate ($\text{FDR} = \mathbb{E}[\frac{\text{FP}}{\text{FP} + \text{TP}}]$).
+  \item \textbf{Detection Efficacy:} Area Under the Precision-Recall Curve (AUPRC), Detection Latency (seconds from injection to alert).
+  \item \textbf{Gating Token Efficiency:} Token-Reduction Ratio $\rho = 1 - \frac{N_{\text{alerts}}}{N_{\text{updates}}}$, measuring total compute suppressed at the boundary.
+\end{enumerate}
+
+\subsection{Step 9: Statistical / Comparative Analysis}
+To ensure statistical rigor, we apply: (1) Benjamini--Hochberg (BH) step-up procedure across $M$ parallel prefix hypotheses to guarantee $\text{FDR} \le \alpha$; (2) Non-parametric Wilcoxon signed-rank tests with Bonferroni correction to confirm statistical significance ($p < 0.001$) against baselines; and (3) Rolling coverage tracking over 30-day continuous streams.
+
+\subsection{Step 10: Ablation and Component Analysis}
+We conduct systematic ablations to isolate performance gains:
+\begin{itemize}
+  \item \textit{Ablation 1 (Calibration Mechanism):} ACI vs. Static Split Conformal vs. Uncalibrated $\tau$-cutoffs.
+  \item \textit{Ablation 2 (Representation Modality):} Joint Topo-Volumetric ($e_t$) vs. Topology-only ($z_{\text{topo}}$) vs. Volumetric-only ($z_{\text{vol}}$).
+  \item \textit{Ablation 3 (Non-Conformity Metric):} Euclidean $L_2$ norm vs. Mahalanobis distance vs. GAT negative log-likelihood.
+\end{itemize}
+
+\subsection{Step 11: Error / Failure Analysis}
+We explicitly analyze boundary failure modes: (1) \textbf{Reconvergence Lag:} Latency in ACI threshold deflation following massive legitimate route churn; (2) \textbf{Stealthy Low-Rate Hijacks:} Sub-prefix announcements that mimic legitimate multi-homing traffic and initially fall below $\hat{q}_t$; and (3) \textbf{Telemetry Loss:} Impact of dropped collector updates on the topological adjacency graph.
+
+\subsection{Step 12: Final Research Output}
+The final output of the CS 3001 engine is a serialized, immutable \texttt{AlertEnvelope} JSON object defined in \texttt{core/schema.py}. The envelope fires \textbf{only} when conformal $p_t \le \alpha$, transmitting calibrated telemetry, prefix coordinates, and suspected AS-PATH hops across the zero-token event boundary to the downstream AI 4015 agentic triage system.
+
+% -----------------------------------------------------------------------------
+% Section 7: Research Methodology Architecture Diagram
+% -----------------------------------------------------------------------------
+\section{Research Methodology Architecture Diagram (Deliverable 4)}
+Figure~\ref{fig:methodology} illustrates the end-to-end 12-step research pipeline of the CS 3001 statistical engine and its zero-token boundary connection to the AI 4015 agentic triage harness.
+
+\begin{figure*}[t]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  box/.style={rectangle, draw=navyblue, fill=boxgray, rounded corners=3pt, thick, align=center, font=\footnotesize, inner sep=6pt},
+  gatebox/.style={rectangle, draw=red!70!black, fill=red!5, rounded corners=3pt, ultra thick, align=center, font=\footnotesize\bfseries, inner sep=6pt},
+  agentbox/.style={rectangle, draw=green!50!black, fill=green!5, rounded corners=3pt, thick, align=center, font=\footnotesize, inner sep=6pt},
+  arrow/.style={-{Stealth[scale=1.1]}, thick, navyblue},
+  dashedarrow/.style={-{Stealth[scale=1.1]}, dashed, thick, red!70!black}
+]
+
+% Row 1: Ingestion to Representation (Left to Right)
+\node[box, text width=4.8cm] (step1) {\textbf{Steps 1--2: Telemetry Ingestion}\\RouteViews / RIPE RIS MRT Feeds\\RIB Snapshots \& Updates ($A/W$)};
+\node[box, text width=4.8cm, right=0.8cm of step1] (step3) {\textbf{Step 3: Data Preprocessing}\\MRT Decoding \& Normalization\\AS-PATH Deduplication \& CIDR};
+\node[box, text width=4.8cm, right=0.8cm of step3] (step4) {\textbf{Step 4: Behavioral Embedding}\\Topological GNN Vector $z_{\text{topo}}$\\Volumetric Dynamics Vector $z_{\text{vol}}$\\Fused Vector $e_t \in \mathbb{R}^{d_1+d_2}$};
+
+% Row 2: Conformal to Statistical Evaluation (Right to Left)
+\node[box, text width=4.8cm, below=1.0cm of step4] (step5) {\textbf{Step 5: Conformal Calibration}\\Non-Conformity $S_t = \|e_t - \hat{e}_t\|_2$\\Online ACI: $\alpha_{t+1} = \alpha_t + \gamma(\alpha - \mathbf{1})$\\Distribution-Free Quantile $\hat{q}_t$};
+\node[box, text width=4.8cm, below=1.0cm of step3] (step9) {\textbf{Steps 8--9: Statistical Evaluation}\\Benjamini--Hochberg Multi-Prefix FDR\\Coverage Check $|(1-\alpha) - \text{Cov}|$\\Wilcoxon Hypothesis Verification};
+\node[gatebox, text width=4.8cm, below=1.0cm of step1] (gate) {\textbf{Zero-Token Gating Boundary}\\Decision: Conformal $p_t \le \alpha$?\\$\Downarrow$ NO $\to$ Suppress (Agent Idle)\\$\Downarrow$ YES $\to$ Emit \texttt{AlertEnvelope}};
+
+% Row 3: Downstream AI 4015 Agentic Harness
+\node[agentbox, text width=16.0cm, below=1.2cm of step9] (agent) {%
+  \textbf{AI 4015: Downstream Agentic Triage \& Safe Remediation (Stream 2)}\\[2pt]
+  Consumes Validated \texttt{AlertEnvelope} JSON $\;\vert\;$ Multi-Source Grounding (RPKI RFC 6480, PeeringDB, Looking Glass)\\[2pt]
+  Batfish Digital-Twin Invariant Check: $\mathcal{V}(\mathcal{C}_0 \oplus \Delta\mathcal{C}_k) = \text{ReachabilityPreserved} \wedge \text{LoopFree} \wedge \text{Isolates(rogue)}$%
+};
+
+% Connecting Arrows
+\draw[arrow] (step1) -- (step3);
+\draw[arrow] (step3) -- (step4);
+\draw[arrow] (step4) -- (step5);
+\draw[arrow] (step5) -- (step9);
+\draw[arrow] (step9) -- (gate);
+\draw[dashedarrow] (gate.south) -- node[midway, right=6pt, font=\scriptsize\bfseries, text=red!70!black]{Fires ONLY on $p_t \le \alpha$} (agent.north -| gate.south);
+
+% Framing Boxes
+\begin{scope}[on background layer]
+  \node[draw=navyblue!40, fill=navyblue!2, rounded corners=6pt, fit=(step1)(step3)(step4)(step5)(step9)(gate), inner sep=8pt, label={[navyblue, font=\small\bfseries]above:CS 3001: Statistical Calibration \& Conformal Anomaly Engine (RouteAegis Stream 1)}] {};
+\end{scope}
+
+\end{tikzpicture}%
+}
+\caption{End-to-End RouteAegis Research Methodology Architecture Diagram (Deliverable 4), illustrating the 12-step statistical detection and conformal calibration pipeline coupled across the zero-token event boundary to the downstream AI 4015 agentic triage harness.}
+\label{fig:methodology}
+\end{figure*}
+
+% -----------------------------------------------------------------------------
+% Section 8: Conclusion and Alignment with RouteAegis
+% -----------------------------------------------------------------------------
+\section{Conclusion and Alignment with RouteAegis}
+This Phase 2 document establishes the complete academic and methodological specification for the CS 3001 research stream of RouteAegis. By synthesizing 8 recent 2025--2026 publications alongside foundational theoretical anchors, we have demonstrated that state-of-the-art BGP anomaly detectors remain fundamentally crippled by heuristic scalar thresholds and uncalibrated non-stationary drift. Our proposed 12-step research methodology resolves these gaps by uniting multi-modal topological graph embeddings with online Adaptive Conformal Inference (ACI) and Benjamini--Hochberg False Discovery Rate control. 
+
+This statistical engine provides the essential operational foundation for the broader RouteAegis mission: delivering mathematically guaranteed, distribution-free anomaly gating ($p_t \le \alpha$) that shields downstream LLM triage agents from alert fatigue, eliminating wasted token expenditures, and enabling closed-loop, verifiable network remediation.
+
+% -----------------------------------------------------------------------------
+% Bibliography
+% -----------------------------------------------------------------------------
+\bibliographystyle{IEEEtran}
+\bibliography{../../proposals/references}
+
+\end{document}

@@ -215,7 +215,7 @@ All records below were **validated by contradiction** on 2026-10-04; each states
 | 9 | `almasan2022ndt` | Network Digital Twin | IEEE COM 2022, DOI verified | NEW |
 | 10 | `maatouk2026telellm` | Tele-LLMs | IEEE Access 2026, DOI verified | NEW |
 
-Additional entries kept in the bib: `protogeros2026cornetto` (arXiv 2026 preprint, pre-commit formal-verification anchor); out-of-window foundations `foidl2020batfish` (2020, Batfish), `gibbs2021adaptive` (2021, ACI), `angelopoulos2021gentle` (2021); and in-window extras `barber2023conformal` (2023), `yuan2026conformal` (2026), `wu2026cloudtrie` (2026), `wang2026largescale` (2026).
+Additional entries kept in the bib: `protogeros2026cornetto` (arXiv 2026 preprint, pre-commit formal-verification anchor); out-of-window foundations `foidl2020batfish` (Brown et al., 2023, Batfish evolution; key retained from the previously unverifiable 2020 STVR entry), `gibbs2021adaptive` (2021, ACI), `angelopoulos2021gentle` (2021); and in-window extras `barber2023conformal` (2023), `yuan2026conformal` (2026), `wu2026cloudtrie` (2026), `wang2026largescale` (2026).
 
 ### Action items for the proposal authors
 1. **Update any prose that names the old (wrong) authors** of RouteLLM, BEAM, Ciri, and NIKA in `proposal_agentic.tex` / `proposal_cnet.tex`.

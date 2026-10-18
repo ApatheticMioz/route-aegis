@@ -67,6 +67,9 @@ snapshots/temp/
 # IDE & OS
 .vscode/
 .idea/
-.DS_Store
-Thumbs.db
+# Root Assignment Instructions / Guideline PDFs
+/Phase*.pdf
+/*-*.pdf
 
+# Scratch Research Scripts
+research/
