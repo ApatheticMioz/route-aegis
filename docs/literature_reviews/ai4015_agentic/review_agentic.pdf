@@ -308,7 +308,7 @@ endobj
 /Subtype /Link
 /Border[0 0 0]/H/I/C[0 1 0]
 /Rect [405.637 182.333 418.757 194.083]
-/A << /S /GoTo /D (cite.foidl2020batfish) >>
+/A << /S /GoTo /D (cite.brown2023batfish) >>
 >>
 endobj
 110 0 obj
@@ -2280,14 +2280,14 @@ endobj
 endobj
 249 0 obj
 <<
-/Names [(Item.6) 167 0 R (Item.7) 169 0 R (Item.8) 170 0 R (cite.almasan2022ndt) 122 0 R (cite.beam2024usenix) 113 0 R (cite.ciri2025icse) 117 0 R]
-/Limits [(Item.6) (cite.ciri2025icse)]
+/Names [(Item.6) 167 0 R (Item.7) 169 0 R (Item.8) 170 0 R (cite.almasan2022ndt) 122 0 R (cite.beam2024usenix) 113 0 R (cite.brown2023batfish) 123 0 R]
+/Limits [(Item.6) (cite.brown2023batfish)]
 >>
 endobj
 250 0 obj
 <<
-/Names [(cite.foidl2020batfish) 123 0 R (cite.maatouk2026telellm) 119 0 R (cite.nika2025conext) 121 0 R (cite.routellm2026) 115 0 R (cite.shan2025rcacopilot) 120 0 R (cite.wei2025inta) 116 0 R]
-/Limits [(cite.foidl2020batfish) (cite.wei2025inta)]
+/Names [(cite.ciri2025icse) 117 0 R (cite.maatouk2026telellm) 119 0 R (cite.nika2025conext) 121 0 R (cite.routellm2026) 115 0 R (cite.shan2025rcacopilot) 120 0 R (cite.wei2025inta) 116 0 R]
+/Limits [(cite.ciri2025icse) (cite.wei2025inta)]
 >>
 endobj
 251 0 obj
@@ -2363,8 +2363,8 @@ endobj
 <<
 /Producer (MiKTeX pdfTeX-1.40.27)
 /Author(\376\377\000M\000.\000\040\000A\000b\000d\000u\000l\000l\000a\000h\000\040\000A\000l\000i\000,\000\040\000M\000u\000d\000d\000a\000s\000s\000i\000r\000\040\000A\000s\000g\000h\000a\000r)/Title(\376\377\000L\000i\000t\000e\000r\000a\000t\000u\000r\000e\000\040\000R\000e\000v\000i\000e\000w\000:\000\040\000C\000l\000o\000s\000e\000d\000-\000L\000o\000o\000p\000\040\000N\000e\000t\000w\000o\000r\000k\000\040\000I\000n\000c\000i\000d\000e\000n\000t\000\040\000T\000r\000i\000a\000g\000e\000\040\000a\000n\000d\000\040\000S\000a\000f\000e\000\040\000R\000e\000m\000e\000d\000i\000a\000t\000i\000o\000n\000\040\000v\000i\000a\000\040\000T\000o\000o\000l\000-\000A\000u\000g\000m\000e\000n\000t\000e\000d\000\040\000A\000u\000t\000o\000n\000o\000m\000o\000u\000s\000\040\000A\000g\000e\000n\000t\000s\000\040\000a\000n\000d\000\040\000D\000i\000g\000i\000t\000a\000l\000-\000T\000w\000i\000n\000\040\000V\000e\000r\000i\000f\000i\000c\000a\000t\000i\000o\000n)/Subject()/Creator(LaTeX with hyperref)/Keywords()
-/CreationDate (D:20261018171929+05'00')
-/ModDate (D:20261018171929+05'00')
+/CreationDate (D:20261020195802+05'00')
+/ModDate (D:20261020195802+05'00')
 /Trapped /False
 /PTEX.Fullbanner (This is MiKTeX-pdfTeX 4.21.0 (1.40.27))
 >>
@@ -2621,7 +2621,7 @@ xref
 0000153484 00000 n 
 0000155375 00000 n 
 0000155542 00000 n 
-0000155752 00000 n 
+0000155760 00000 n 
 0000156022 00000 n 
 0000156225 00000 n 
 0000156392 00000 n 
@@ -2638,7 +2638,7 @@ trailer
 << /Size 263
 /Root 261 0 R
 /Info 262 0 R
-/ID [<5515C2597777E88411471FBCB36640DF> <5515C2597777E88411471FBCB36640DF>] >>
+/ID [<5EC15870774B5EE9A68208576F36305D> <5EC15870774B5EE9A68208576F36305D>] >>
 startxref
 158842
 %%EOF

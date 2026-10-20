@@ -120,7 +120,7 @@ Specifically:
 \begin{itemize}
     \item \textit{RouteLLM} \cite{routellm2026} fine-tunes open models on BGP discussions to classify incidents offline, but lacks execution capabilities, possesses no tool integrations to fetch live ground truth, and cannot synthesize router configurations.
     \item Industrial architectures (such as Alibaba's \textit{XiHe} or \textit{AliYANG}) demonstrate the feasibility of multi-agent root-causing, but remain proprietary closed-source systems without publicly reproducible safety contracts.
-    \item Static network simulators (e.g., \textit{Batfish} \cite{foidl2020batfish}) verify configuration correctness, but historically lack an autonomous synthesis agent capable of translating validation failure tracebacks into corrected policies.
+    \item Static network simulators (e.g., \textit{Batfish} \cite{brown2023batfish}) verify configuration correctness, but historically lack an autonomous synthesis agent capable of translating validation failure tracebacks into corrected policies.
 \end{itemize}
 The synthesis of an autonomous agent that drafts, simulates, reflects, and repairs vendor-compliant network policies prior to human approval remains an open research frontier.
 
@@ -152,7 +152,7 @@ Initial applications of generative AI in networking relied on generic conversati
 The paradigm shifted toward tool-augmented agents using frameworks like ReAct. Recent benchmarks, such as \textit{NIKA} \cite{nika2025conext}, standardise troubleshooting tasks by providing agents with simulated terminal and metric inspection tools. Similarly, \textit{RouteLLM} \cite{routellm2026} established the utility of LLMs in parsing network telemetry, curating a milestone dataset of 232 confirmed routing incidents. However, these systems focus almost exclusively on diagnosis, terminating once an incident explanation is generated rather than synthesizing executable remediation.
 
 \subsection{Formal Sandboxing and Digital Twins}
-To guarantee safety in production networks, formal verification engines like \textit{Batfish} \cite{foidl2020batfish} build behavioral digital twins from router configurations, verifying control-plane reachability and data-plane invariants. Concurrently, software engineering studies like \textit{Ciri} \cite{ciri2025icse} demonstrate that automated verification gates are mandatory to compensate for LLM deficiencies in complex configuration dependencies. Our research merges tool-augmented agents with Batfish digital twins, establishing a closed-loop repair cycle.
+To guarantee safety in production networks, formal verification engines like \textit{Batfish} \cite{brown2023batfish} build behavioral digital twins from router configurations, verifying control-plane reachability and data-plane invariants. Concurrently, software engineering studies like \textit{Ciri} \cite{ciri2025icse} demonstrate that automated verification gates are mandatory to compensate for LLM deficiencies in complex configuration dependencies. Our research merges tool-augmented agents with Batfish digital twins, establishing a closed-loop repair cycle.
 
 \section{Literature Review Comparison Table}
 \begin{table*}[t]
@@ -166,7 +166,7 @@ To guarantee safety in production networks, formal verification engines like \te
 \textbf{Ciri} \cite{ciri2025icse} & 2025 (ICSE) & Few-shot prompt validator & Static code/config parser & Syntax check only; no dynamic network simulation. \\
 \textbf{NIKA} \cite{nika2025conext} & 2025 (CoNEXT NGNO) & ReAct troubleshooting agent & CLI commands, ping/traceroute & Open-loop arena; no pre-commit digital-twin verification. \\
 \textbf{RouteLLM} \cite{routellm2026} & 2026 (arXiv) & Fine-tuned domain LLM & Historical thread retrieval & Classification only; zero execution or remediation tools. \\
-\textbf{Batfish} \cite{foidl2020batfish} & 2023 (ACM SIGCOMM) & Static control-plane simulator & None (Pure verification engine) & Validates invariants, but lacks autonomous repair synthesis. \\
+\textbf{Batfish} \cite{brown2023batfish} & 2023 (ACM SIGCOMM) & Static control-plane simulator & None (Pure verification engine) & Validates invariants, but lacks autonomous repair synthesis. \\
 \midrule
 \textbf{Our Framework} & \textbf{2026 (AI 4015)} & \textbf{Event-Gated Triage Agent + Self-Repair} & \textbf{RPKI + PeeringDB + Looking Glass} & \textbf{Closed-loop Batfish pre-commit digital-twin verification ($K \le 3$).} \\
 \bottomrule

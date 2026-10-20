@@ -44,7 +44,16 @@
 \usepackage{tikz}
 \usetikzlibrary{shapes.geometric, arrows.meta, positioning, calc, fit, backgrounds}
 
-% Use standard article thebibliography to maintain clean IEEEtran compatibility
+% Use compact thebibliography spacing to maintain clean 10-page layout
+\let\oldthebibliography\thebibliography
+\let\endoldthebibliography\endthebibliography
+\renewenvironment{thebibliography}[1]{%
+  \begin{oldthebibliography}{#1}%
+    \setlength{\itemsep}{0.6pt}%
+    \setlength{\parskip}{0pt}%
+}{%
+  \end{oldthebibliography}%
+}
 \widowpenalty=10000
 \clubpenalty=10000
 \raggedbottom
@@ -90,7 +99,7 @@ This Phase 2 deliverable presents the theoretical foundation and empirical metho
 To rigorously position our research within contemporary literature, we categorize recent advances across four thematic pillars.
 
 \subsection{Pillar I: Topological Graph Embeddings vs. Raw Volumetric Telemetry}
-Early anomaly detectors relied exclusively on statistical update-rate counters, AS-PATH length deltas, and withdrawal-to-announcement ratios. Recent 2025--2026 literature demonstrates a paradigm shift toward graph-theoretic and structural modeling. Latif-Mart{\'i}nez et al.~\cite{latif2025topology} demonstrate that raw Internet topological adjacencies contain rich latent signals that bypass manual feature engineering. Zhao et al.~\cite{zhao2025bgpshield} formulate BGP paths as directed temporal graphs, utilizing GNNs to model structural path validity. Wang et al.~\cite{wang2026largescale} introduce Graph Attention Autoencoders (GAA) to capture multi-hop topological correlations across diverse RouteViews collectors. 
+Early anomaly detectors relied exclusively on statistical update-rate counters, AS-PATH length deltas, and withdrawal-to-announcement ratios. Recent 2025--2026 literature demonstrates a paradigm shift toward graph-theoretic and structural modeling. Latif-Mart{\'i}nez et al.~\cite{latif2025topology} demonstrate that raw Internet topological adjacencies contain rich latent signals that bypass manual feature engineering. Zhao et al.~\cite{zhao2025bgpshield} formulate BGP paths as directed temporal graphs, utilizing GNNs to model structural path validity. Wang et al.~\cite{wang2026largescale} introduce Graph Attention Autoencoders (GAA) to capture multi-hop topological correlations across diverse RouteViews collectors, while Wu et al.~\cite{wu2026thales} formulate orientation-aware AS embeddings to capture non-stationary graph transitions across dynamic peering boundaries.
 \textit{Synthesis:} While topological embeddings dramatically enhance representational expressiveness, their latent anomaly scores remain uncalibrated scalar distances in $\mathbb{R}^d$, offering zero finite-sample error guarantees.
 
 \subsection{Pillar II: Non-Stationary Drift and the Breakdown of Exchangeability}
@@ -98,11 +107,11 @@ A fundamental challenge in inter-domain routing telemetry is non-stationarity. P
 \textit{Synthesis:} Any anomaly detection framework deployed on streaming BGP data must explicitly incorporate adaptive online updating mechanisms that guarantee target coverage under continuous distribution drift.
 
 \subsection{Pillar III: Conformal Calibration and Finite-Sample Uncertainty Guarantees}
-Conformal prediction transforms heuristic point scores into statistically valid prediction sets or p-values. Gibbs and Cand{\`e}s~\cite{gibbs2021adaptive} pioneered Adaptive Conformal Inference (ACI), establishing a dynamical update rule for non-exchangeable time series that guarantees long-run marginal coverage. Recently, Yuan et al.~\cite{yuan2026conformal} successfully applied conformal anomaly calibration to industrial cyber-physical telemetry, proving that finite-sample bounds eliminate the subjective bias of arbitrary thresholds. Wu et al.~\cite{wu2026cloudtrie} integrated uncertainty quantification directly into prefix hijack detection using hierarchical prefix tries.
+Conformal prediction transforms heuristic point scores into statistically valid prediction sets or p-values with finite-sample coverage guarantees~\cite{angelopoulos2021gentle}. Gibbs and Cand{\`e}s~\cite{gibbs2021adaptive} pioneered Adaptive Conformal Inference (ACI), establishing a dynamical update rule for non-exchangeable time series that guarantees long-run marginal coverage. Recently, Yuan et al.~\cite{yuan2026conformal} successfully applied conformal anomaly calibration to industrial cyber-physical telemetry, proving that finite-sample bounds eliminate the subjective bias of arbitrary thresholds. Wu et al.~\cite{wu2026cloudtrie} integrated uncertainty quantification directly into prefix hijack detection using hierarchical prefix tries.
 \textit{Synthesis:} ACI provides the exact mathematical mechanism required to convert raw embedding reconstruction errors into calibrated conformal p-values, ensuring that statistical alarms fire if and only if an observation violates the empirical $(1-\alpha)$ quantile of normal routing dynamics.
 
 \subsection{Pillar IV: Zero-Token Event Gating and Downstream Operational Safety}
-In contemporary autonomous network management, uncalibrated anomaly detectors overwhelm downstream reasoning systems. When LLM-based triage agents or automated remediation scripts are coupled to noisy detectors, false discovery cascades consume massive token budgets and introduce operational instability. Wu et al.~\cite{wu2025glbad} emphasize that partial observability in collector feeds exacerbates alarm storms.
+In contemporary autonomous network management, uncalibrated anomaly detectors overwhelm downstream reasoning systems. While foundation models have shown promise in general network telemetry adaptation~\cite{wu2024netllm}, generative agents suffer severe latency constraints and configuration validation blind spots~\cite{ciri2025icse}. When LLM-based triage agents or automated remediation scripts are coupled to noisy detectors, false discovery cascades consume massive token budgets and introduce operational instability. Wu et al.~\cite{wu2025glbad} emphasize that partial observability in collector feeds exacerbates alarm storms.
 \textit{Synthesis:} To maintain operational safety and cost-isolation, anomaly detection must operate as an authoritative, distribution-free statistical filter. Downstream agentic triage must remain dormant until a conformally validated event envelope is emitted.
 
 % -----------------------------------------------------------------------------
@@ -289,11 +298,11 @@ Raw MRT data is processed through an automated streaming pipeline: (1) Decompres
 \subsection{Step 4: Feature Engineering / Representation}
 To eliminate the signal-loss blind spot identified in prior autoencoders, we construct a multi-view behavioral representation for each prefix $P$ at window $t$:
 \begin{itemize}
-  \item \textbf{Topological Graph Embedding ($z_{\text{topo}} \in \mathbb{R}^{d_1}$):} An AS-level directed graph $\mathcal{G}_t = (\mathcal{V}_t, \mathcal{E}_t)$ is constructed from active AS-PATH transitions $(a_i, a_{i+1})$. Node embeddings are learned via Node2Vec / Temporal GNN and aggregated along path $\mathcal{P}$:
+  \item \textbf{Topological Graph Embedding ($z_{\text{topo}} \in \mathbb{R}^{d_1}$):} An AS-level directed graph $\mathcal{G}_t = (\mathcal{V}_t, \mathcal{E}_t)$ is constructed from active AS-PATH transitions $(a_i, a_{i+1})$. Node embeddings are learned via Node2Vec / Temporal GNN with orientation-aware path conditioning~\cite{wu2026thales} and aggregated along path $\mathcal{P}$:
   \begin{equation}
     z_{\text{topo}}(P) = \frac{1}{|\mathcal{P}|}\sum_{a_i \in \mathcal{P}} \mathbf{h}(a_i)
   \end{equation}
-  \item \textbf{Volumetric Update Dynamics ($z_{\text{vol}} \in \mathbb{R}^{d_2}$):} A 12-dimensional vector capturing announcement frequency, withdrawal velocity, path-length delta, and community entropy.
+  \item \textbf{Volumetric Update Dynamics ($z_{\text{vol}} \in \mathbb{R}^{d_2}$):} A 12-dimensional vector capturing announcement frequency, withdrawal velocity, path-length delta, community entropy, and duplicate announcement burst ratios~\cite{verma2025duplicate}.
   \item \textbf{Fused Behavioral Vector:} The joint embedding is defined as $e_t(P) = [z_{\text{topo}}(P) \,\|\, z_{\text{vol}}(P)] \in \mathbb{R}^{d_1 + d_2}$.
 \end{itemize}
 
@@ -302,7 +311,7 @@ Given the behavioral embedding $e_t(P)$ and a predictive baseline $\hat{e}_t(P)$
 \begin{equation}
   S_t(P) = \|e_t(P) - \hat{e}_t(P)\|_2
 \end{equation}
-Under classical conformal prediction, the $(1-\alpha)$ quantile $\hat{q}$ over calibration buffer $\mathcal{B} = \{S_{t-n}, \dots, S_{t-1}\}$ satisfies $\mathbb{P}(S_t > \hat{q}) \le \alpha$. To handle non-stationary BGP drift without retraining, we apply online Adaptive Conformal Inference (ACI)~\cite{gibbs2021adaptive}. The target error level $\alpha_t$ dynamically updates according to:
+Under classical split conformal prediction, the $(1-\alpha)$ quantile $\hat{q}$ over calibration buffer $\mathcal{B} = \{S_{t-n}, \dots, S_{t-1}\}$ satisfies $\mathbb{P}(S_t > \hat{q}) \le \alpha$ under exchangeability~\cite{angelopoulos2021gentle}. To handle non-stationary BGP drift without retraining, we apply online Adaptive Conformal Inference (ACI)~\cite{gibbs2021adaptive}. The target error level $\alpha_t$ dynamically updates according to:
 \begin{equation}
   \alpha_{t+1} = \alpha_t + \gamma \left( \alpha - \mathbf{1}_{\{S_t(P) > \hat{q}_t\}} \right)
 \end{equation}
@@ -311,10 +320,10 @@ where $\gamma > 0$ denotes the adaptation step-size. If the detector over-fires 
 \subsection{Step 6: Baseline Methods}
 We evaluate our conformally calibrated model against five representative SOTA baselines:
 \begin{enumerate}
-  \item \textbf{Uncalibrated Deep Autoencoder (BGPShield / GAA~\cite{wang2026largescale}):} Fixed threshold $S_t > \tau$.
+  \item \textbf{Uncalibrated Deep Autoencoder (GAA~\cite{wang2026largescale} / Duplicate-EMA~\cite{verma2025duplicate} / BGPShield~\cite{zhao2025bgpshield}):} Fixed threshold $S_t > \tau$.
   \item \textbf{Isolation Forest (iForest):} Standard tree-based isolation on handcrafted 42-feature telemetry.
   \item \textbf{Local Outlier Factor (LOF):} Density-based clustering over AS-PATH vector spaces.
-  \item \textbf{Static Split Conformal Prediction:} Conformal calibration computed on a fixed historical offline window.
+  \item \textbf{Static Split Conformal Prediction:} Conformal calibration computed on a fixed historical offline window~\cite{angelopoulos2021gentle}.
   \item \textbf{Heuristic Gao-Rexford Validator:} Rule-based commercial valley-free policy checker.
 \end{enumerate}
 
@@ -355,7 +364,7 @@ The final output of the CS 3001 engine is a serialized, immutable \texttt{AlertE
 % Section 7: Research Methodology Architecture Diagram
 % -----------------------------------------------------------------------------
 \section{Research Methodology Architecture Diagram (Deliverable 4)}
-Figure~\ref{fig:methodology} illustrates the end-to-end 12-step research pipeline of the CS 3001 statistical engine and its zero-token boundary connection to the AI 4015 agentic triage harness.
+Figure~\ref{fig:methodology} illustrates the end-to-end 12-step research pipeline of the CS 3001 statistical engine and its zero-token boundary connection to the AI 4015 agentic triage harness, which validates candidate remediation policies against Batfish digital-twin invariants~\cite{brown2023batfish}.
 
 \begin{figure*}[t]
 \centering
