@@ -1,0 +1,212 @@
+{
+  "manifest_version": "1.0",
+  "generated_for": "RouteAegis digital-twin pre-commit verification (Batfish)",
+  "description": "Batfish digital-twin topology fixtures: a multi-homed enterprise edge (Cisco IOS-XR) and a tier-2 transit router (Juniper JunOS), with the ASN peering map, interface/subnet inventory, and the legitimate prefix sets the verification predicate V(C0 ⊕ ΔCk) checks.",
+  "topologies": {
+    "enterprise_edge": {
+      "name": "enterprise_edge",
+      "vendor": "cisco_iosxr",
+      "config_path": "enterprise_edge/configs/border_cisco.cfg",
+      "hostname": "BorderCisco-EE-01",
+      "asn": 65001,
+      "role": "enterprise_multi_homed_edge",
+      "interfaces": [
+        {
+          "name": "HundredGigE0/0/0/0",
+          "ip": "203.0.113.2/30",
+          "subnet": "203.0.113.0/30",
+          "peer_ip": "203.0.113.1",
+          "peer_asn": 65010,
+          "description": "Uplink to Upstream ISP1 (AS65010)"
+        },
+        {
+          "name": "HundredGigE0/0/0/1",
+          "ip": "198.51.100.2/30",
+          "subnet": "198.51.100.0/30",
+          "peer_ip": "198.51.100.1",
+          "peer_asn": 65020,
+          "description": "Uplink to Upstream ISP2 (AS65020)"
+        },
+        {
+          "name": "Loopback0",
+          "ip": "6.65001.1.1/32",
+          "subnet": "6.65001.1.1/32",
+          "peer_ip": null,
+          "peer_asn": null,
+          "description": "BGP router-id / loopback"
+        },
+        {
+          "name": "MGMT0",
+          "ip": "10.1.1.10/24",
+          "subnet": "10.1.1.0/24",
+          "peer_ip": null,
+          "peer_asn": null,
+          "description": "NOC management plane"
+        }
+      ],
+      "subnets": {
+        "onnet": [
+          "203.0.113.64/26",
+          "198.51.100.64/26",
+          "192.0.2.64/26"
+        ],
+        "point_to_point": [
+          "203.0.113.0/30",
+          "198.51.100.0/30"
+        ],
+        "mgmt": ["10.1.1.0/24"]
+      },
+      "bgp": {
+        "neighbor_asns": [65010, 65020],
+        "route_maps": ["RM-IN-ISP1", "RM-IN-ISP2", "RM-OUT-ISP1", "RM-OUT-ISP2"],
+        "prefix_lists": ["PL-ONNET-EXPORT", "PL-DEFAULT-DENY", "PL-VICTIM-GUARD"],
+        "community_sets": ["CS-ONNET-EXPORT", "CS-STD"]
+      }
+    },
+    "tier2_transit": {
+      "name": "tier2_transit",
+      "vendor": "juniper_junos",
+      "config_path": "tier2_transit/configs/transit_juniper.cfg",
+      "hostname": "TransitJunos-T2-01",
+      "asn": 65100,
+      "role": "tier2_transit",
+      "interfaces": [
+        {
+          "name": "ge-0/0/0",
+          "ip": "203.0.113.3/30",
+          "subnet": "203.0.113.0/30",
+          "peer_ip": "203.0.113.2",
+          "peer_asn": 65010,
+          "description": "Transit uplink -- AS65010 (ISP1)"
+        },
+        {
+          "name": "ge-0/0/1",
+          "ip": "198.51.100.3/30",
+          "subnet": "198.51.100.0/30",
+          "peer_ip": "198.51.100.2",
+          "peer_asn": 65020,
+          "description": "Transit uplink -- AS65020 (ISP2)"
+        },
+        {
+          "name": "ge-0/0/2",
+          "ip": "203.0.113.113/30",
+          "subnet": "203.0.113.112/30",
+          "peer_ip": "203.0.113.112",
+          "peer_asn": 65200,
+          "description": "Settlement-free peer (IXP)"
+        },
+        {
+          "name": "ge-0/0/3",
+          "ip": "198.51.100.254/30",
+          "subnet": "198.51.100.252/30",
+          "peer_ip": "198.51.100.253",
+          "peer_asn": 65001,
+          "description": "Customer edge -- AS65001 (enterprise)"
+        },
+        {
+          "name": "ge-0/0/4",
+          "ip": "192.0.2.2/30",
+          "subnet": "192.0.2.0/30",
+          "peer_ip": "192.0.2.1",
+          "peer_asn": 65300,
+          "description": "Customer edge -- AS65300 (content host)"
+        },
+        {
+          "name": "lo0",
+          "ip": "6.65100.1.1/32",
+          "subnet": "6.65100.1.1/32",
+          "peer_ip": null,
+          "peer_asn": null,
+          "description": "BGP router-id / loopback"
+        }
+      ],
+      "subnets": {
+        "onnet": [
+          "203.0.113.128/25",
+          "198.51.100.128/25",
+          "192.0.2.128/25"
+        ],
+        "point_to_point": [
+          "203.0.113.0/30",
+          "198.51.100.0/30",
+          "203.0.113.112/30",
+          "198.51.100.252/30",
+          "192.0.2.0/30"
+        ]
+      },
+      "bgp": {
+        "neighbor_asns": [65010, 65020, 65200, 65001, 65300],
+        "groups": ["Transit", "Peers", "Customers"],
+        "route_maps": [],
+        "policy_statements": [
+          "EXPORT-TRANSIT",
+          "IMPORT-TRANSIT",
+          "EXPORT-PEERS",
+          "IMPORT-PEERS",
+          "EXPORT-CUSTOMERS",
+          "IMPORT-CUSTOMERS"
+        ],
+        "prefix_lists": ["RF-ONNET-EXPORT", "RF-CUSTOMER-IMPORT"]
+      }
+    }
+  },
+  "asn_peering_map": {
+    "65001": {
+      "name": "Enterprise Edge (customer)",
+      "peers": {
+        "65010": {"relation": "customer-provider", "link": "203.0.113.0/30"},
+        "65020": {"relation": "customer-provider", "link": "198.51.100.0/30"}
+      }
+    },
+    "65100": {
+      "name": "Tier-2 Transit (T2Transit)",
+      "peers": {
+        "65010": {"relation": "customer-provider", "link": "203.0.113.0/30"},
+        "65020": {"relation": "customer-provider", "link": "198.51.100.0/30"},
+        "65200": {"relation": "peer", "link": "203.0.113.112/30"},
+        "65001": {"relation": "provider-customer", "link": "198.51.100.252/30"},
+        "65300": {"relation": "provider-customer", "link": "192.0.2.0/30"}
+      }
+    },
+    "65010": {
+      "name": "Upstream ISP1",
+      "peers": {
+        "65001": {"relation": "provider-customer", "link": "203.0.113.0/30"},
+        "65100": {"relation": "provider-customer", "link": "203.0.113.0/30"}
+      }
+    },
+    "65020": {
+      "name": "Upstream ISP2",
+      "peers": {
+        "65001": {"relation": "provider-customer", "link": "198.51.100.0/30"},
+        "65100": {"relation": "provider-customer", "link": "198.51.100.0/30"}
+      }
+    },
+    "65200": {
+      "name": "Settlement-Free Peer (IXP)",
+      "peers": {
+        "65100": {"relation": "peer", "link": "203.0.113.112/30"}
+      }
+    },
+    "65300": {
+      "name": "Content Host (customer)",
+      "peers": {
+        "65100": {"relation": "customer-provider", "link": "192.0.2.0/30"}
+      }
+    }
+  },
+  "legitimate_prefix_sets": {
+    "enterprise_edge": ["203.0.113.64/26", "198.51.100.64/26", "192.0.2.64/26"],
+    "tier2_transit": ["203.0.113.128/25", "198.51.100.128/25", "192.0.2.128/25"]
+  },
+  "victim_guard_prefixes": ["203.0.113.0/24", "198.51.100.0/24"],
+  "verification": {
+    "engine": "batfish",
+    "invariants": [
+      "ReachabilityPreserved(legitimate prefix sets)",
+      "LoopFree(global BGP policy)",
+      "Isolates(rogue path for victim guard prefixes)"
+    ],
+    "self_repair_budget": 3
+  }
+}
