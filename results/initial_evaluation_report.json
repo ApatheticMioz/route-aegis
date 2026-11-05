@@ -1,0 +1,303 @@
+{
+  "meta": {
+    "contract": "C6 — full end-to-end evaluation",
+    "benchmark": "RouteLLM 232-incident suite",
+    "n_incidents": 232,
+    "category_counts": {
+      "subprefix_hijack": 50,
+      "exact_prefix_hijack": 40,
+      "route_leak": 50,
+      "as_path_poisoning": 32,
+      "benign_traffic_engineering": 60
+    },
+    "fdr_alpha": 0.01,
+    "topologies": {
+      "enterprise_edge": "cisco_iosxr",
+      "tier2_transit": "juniper_junos"
+    },
+    "use_live": false,
+    "generated_at": "2026-11-05T09:58:10Z"
+  },
+  "cnet_pipeline": {
+    "n_incidents": 232,
+    "n_alerts": 172,
+    "n_non_alerts": 60,
+    "fdr_alpha": 0.01,
+    "raw_score_separation": {
+      "subprefix_hijack": {
+        "n": 50,
+        "min": 0.0,
+        "mean": 0.0906,
+        "max": 0.3662
+      },
+      "exact_prefix_hijack": {
+        "n": 40,
+        "min": 0.0,
+        "mean": 0.0065,
+        "max": 0.2585
+      },
+      "route_leak": {
+        "n": 50,
+        "min": 0.0195,
+        "mean": 0.422,
+        "max": 0.9142
+      },
+      "as_path_poisoning": {
+        "n": 32,
+        "min": 0.0351,
+        "mean": 0.1533,
+        "max": 0.624
+      },
+      "benign_traffic_engineering": {
+        "n": 60,
+        "min": 0.0351,
+        "mean": 0.4223,
+        "max": 0.8845
+      }
+    },
+    "aci_window_size": 232,
+    "aci_alpha_final": 0.0015,
+    "detection": {
+      "true_positives": 172,
+      "false_positives": 0,
+      "true_negatives": 60,
+      "false_negatives": 0
+    }
+  },
+  "rq1_attribution": {
+    "n_in_scope": 172,
+    "overall_accuracy": 0.9593,
+    "confusion_matrix": {
+      "subprefix_hijack": {
+        "subprefix_hijack": 47,
+        "exact_prefix_hijack": 3,
+        "route_leak": 0,
+        "as_path_poisoning": 0,
+        "benign_traffic_engineering": 0
+      },
+      "exact_prefix_hijack": {
+        "subprefix_hijack": 0,
+        "exact_prefix_hijack": 40,
+        "route_leak": 0,
+        "as_path_poisoning": 0,
+        "benign_traffic_engineering": 0
+      },
+      "route_leak": {
+        "subprefix_hijack": 1,
+        "exact_prefix_hijack": 2,
+        "route_leak": 47,
+        "as_path_poisoning": 0,
+        "benign_traffic_engineering": 0
+      },
+      "as_path_poisoning": {
+        "subprefix_hijack": 0,
+        "exact_prefix_hijack": 1,
+        "route_leak": 0,
+        "as_path_poisoning": 31,
+        "benign_traffic_engineering": 0
+      },
+      "benign_traffic_engineering": {
+        "subprefix_hijack": 0,
+        "exact_prefix_hijack": 0,
+        "route_leak": 0,
+        "as_path_poisoning": 0,
+        "benign_traffic_engineering": 0
+      }
+    },
+    "per_class": {
+      "subprefix_hijack": {
+        "precision": 0.9792,
+        "recall": 0.94,
+        "f1": 0.9592,
+        "support": 50
+      },
+      "exact_prefix_hijack": {
+        "precision": 0.8696,
+        "recall": 1.0,
+        "f1": 0.9302,
+        "support": 40
+      },
+      "route_leak": {
+        "precision": 1.0,
+        "recall": 0.94,
+        "f1": 0.9691,
+        "support": 50
+      },
+      "as_path_poisoning": {
+        "precision": 1.0,
+        "recall": 0.9688,
+        "f1": 0.9841,
+        "support": 32
+      },
+      "benign_traffic_engineering": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "support": 0
+      }
+    },
+    "macro_f1": 0.7685,
+    "macro_precision": 0.7698,
+    "macro_recall": 0.7698,
+    "macro_f1_present_classes": 0.9607,
+    "macro_precision_present_classes": 0.9622,
+    "macro_recall_present_classes": 0.9622,
+    "invariant_across_topologies": true
+  },
+  "rq2_self_repair": {
+    "broad_prefix": {
+      "enterprise_edge": {
+        "n": 172,
+        "pass_rate": {
+          "k=0": 0.0,
+          "k=1": 1.0,
+          "k=2": 1.0,
+          "k=3": 1.0
+        },
+        "first_pass_count": 0,
+        "repaired_count": 172,
+        "never_certified_count": 0,
+        "mean_repair_iterations": 1.0,
+        "budget": 3
+      },
+      "tier2_transit": {
+        "n": 172,
+        "pass_rate": {
+          "k=0": 0.0,
+          "k=1": 1.0,
+          "k=2": 1.0,
+          "k=3": 1.0
+        },
+        "first_pass_count": 0,
+        "repaired_count": 172,
+        "never_certified_count": 0,
+        "mean_repair_iterations": 1.0,
+        "budget": 3
+      }
+    },
+    "targeted_origin": {
+      "enterprise_edge": {
+        "n": 172,
+        "pass_rate": {
+          "k=0": 1.0,
+          "k=1": 1.0,
+          "k=2": 1.0,
+          "k=3": 1.0
+        },
+        "first_pass_count": 172,
+        "repaired_count": 0,
+        "never_certified_count": 0,
+        "mean_repair_iterations": 0.0,
+        "budget": 3
+      },
+      "tier2_transit": {
+        "n": 172,
+        "pass_rate": {
+          "k=0": 1.0,
+          "k=1": 1.0,
+          "k=2": 1.0,
+          "k=3": 1.0
+        },
+        "first_pass_count": 172,
+        "repaired_count": 0,
+        "never_certified_count": 0,
+        "mean_repair_iterations": 0.0,
+        "budget": 3
+      }
+    }
+  },
+  "rq3_blast_radius": {
+    "broad_prefix": {
+      "enterprise_edge": {
+        "n": 172,
+        "mean_blast_before_pct": 33.33,
+        "mean_blast_after_pct": 0.0,
+        "reduction_abs_pct": 33.33,
+        "reduction_relative_pct": 100.0
+      },
+      "tier2_transit": {
+        "n": 172,
+        "mean_blast_before_pct": 33.33,
+        "mean_blast_after_pct": 0.0,
+        "reduction_abs_pct": 33.33,
+        "reduction_relative_pct": 100.0
+      }
+    },
+    "targeted_origin": {
+      "enterprise_edge": {
+        "n": 172,
+        "mean_blast_before_pct": 0.0,
+        "mean_blast_after_pct": 0.0,
+        "reduction_abs_pct": 0.0,
+        "reduction_relative_pct": 0.0
+      },
+      "tier2_transit": {
+        "n": 172,
+        "mean_blast_before_pct": 0.0,
+        "mean_blast_after_pct": 0.0,
+        "reduction_abs_pct": 0.0,
+        "reduction_relative_pct": 0.0
+      }
+    }
+  },
+  "rq4_token_efficiency": {
+    "n_total": 232,
+    "n_alerts": 172,
+    "n_non_alerts": 60,
+    "tool_calls_per_alert": 3,
+    "per_call_prompt_tokens": 968.25,
+    "per_call_completion_tokens": 250.0,
+    "event_gated": {
+      "prompt_tokens": 166539.0,
+      "completion_tokens": 43000.0,
+      "total_llm_tokens": 209539.0,
+      "tool_calls": 516
+    },
+    "continuous_baseline": {
+      "prompt_tokens": 224634.0,
+      "completion_tokens": 58000.0,
+      "total_llm_tokens": 282634.0,
+      "tool_calls": 696
+    },
+    "token_savings_pct": 25.8621,
+    "tool_call_savings_pct": 25.8621,
+    "zero_token_gated_count": 60
+  },
+  "per_topology_agentic": {
+    "enterprise_edge": {
+      "vendor": "cisco_iosxr",
+      "n_in_scope": 172,
+      "n_zero_token_gated": 60,
+      "total_tool_calls": 516,
+      "total_llm_tokens": 0
+    },
+    "tier2_transit": {
+      "vendor": "juniper_junos",
+      "n_in_scope": 172,
+      "n_zero_token_gated": 60,
+      "total_tool_calls": 516,
+      "total_llm_tokens": 0
+    }
+  },
+  "live_llm_probe": {
+    "providers": {
+      "groq": {
+        "provider": "groq",
+        "model": "openai/gpt-oss-20b",
+        "latency_s": 0.484,
+        "text": "OK",
+        "prompt_tokens": 78,
+        "completion_tokens": 32
+      }
+    },
+    "success": true,
+    "chosen": {
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "latency_s": 0.484,
+      "text": "OK",
+      "prompt_tokens": 78,
+      "completion_tokens": 32
+    }
+  }
+}
