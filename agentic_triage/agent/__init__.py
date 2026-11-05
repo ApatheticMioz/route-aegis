@@ -20,11 +20,16 @@ from agentic_triage.agent.prompts import (
     SYSTEM_PROMPT,
     TAXONOMY_MAPPING_RULES,
 )
-from agentic_triage.agent.triage_agent import AgentTelemetry, TriageAgent
+from agentic_triage.agent.triage_agent import (
+    AgentTelemetry,
+    LocalVLLMClient,
+    TriageAgent,
+)
 
 __all__ = [
     "TriageAgent",
     "AgentTelemetry",
+    "LocalVLLMClient",
     "SYSTEM_PROMPT",
     "DIAGNOSTIC_HEURISTICS",
     "TAXONOMY_MAPPING_RULES",

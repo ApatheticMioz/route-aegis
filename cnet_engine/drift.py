@@ -269,6 +269,12 @@ def run_drift_evaluation(
     }
 
 
+# The full-scale evaluation runner (scripts/run_evaluation.py) imports the
+# multi-epoch simulation under this semantic name; it is the same deterministic
+# ACI-vs-static drift experiment.
+simulate_multiepoch_drift = run_drift_evaluation
+
+
 if __name__ == "__main__":  # pragma: no cover
     import json
 

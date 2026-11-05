@@ -401,6 +401,41 @@ def _synthetic_result() -> dict:
             "success": True,
             "chosen": {"provider": "groq", "model": "m", "latency_s": 0.5, "text": "OK", "prompt_tokens": 78, "completion_tokens": 32},
         },
+        "local_vllm_probe": {
+            "base_url": "http://localhost:18020/v1",
+            "model": "qwen3.8-27b",
+            "success": True,
+            "latency_s": 5.2,
+            "prompt": "BGP incident: ...",
+            "content": '{"classification": "route_leak", "confidence": 0.9, "rationale": "..."}',
+            "reasoning": "Let me analyze: ...",
+            "prompt_tokens": 83,
+            "completion_tokens": 358,
+            "error": None,
+        },
+        "multiepoch_drift": {
+            "method": "ACI vs static BGPShield cutoff",
+            "target_fdr": FDR_ALPHA,
+            "seed": 20260105,
+            "window_size": 500,
+            "adaptation_rate": 0.01,
+            "static_d_thresh": 0.210655,
+            "aci_q_t_trace": [0.10, 0.28, 0.50],
+            "aci": [
+                {"epoch": 0, "name": "Epoch 0", "n_updates": 1200, "n_discovered": 240, "n_false_positives": 0, "n_true_positives": 240, "empirical_fdr": 0.0},
+                {"epoch": 1, "name": "Epoch 1", "n_updates": 1200, "n_discovered": 240, "n_false_positives": 0, "n_true_positives": 240, "empirical_fdr": 0.0},
+                {"epoch": 2, "name": "Epoch 2", "n_updates": 1200, "n_discovered": 240, "n_false_positives": 0, "n_true_positives": 240, "empirical_fdr": 0.0},
+            ],
+            "static": [
+                {"epoch": 0, "name": "Epoch 0", "n_updates": 1200, "n_discovered": 246, "n_false_positives": 8, "n_true_positives": 238, "empirical_fdr": 0.03252},
+                {"epoch": 1, "name": "Epoch 1", "n_updates": 1200, "n_discovered": 924, "n_false_positives": 712, "n_true_positives": 212, "empirical_fdr": 0.771047},
+                {"epoch": 2, "name": "Epoch 2", "n_updates": 1200, "n_discovered": 925, "n_false_positives": 713, "n_true_positives": 212, "empirical_fdr": 0.771501},
+            ],
+            "aci_max_fdr": 0.0,
+            "static_max_fdr": 0.771501,
+            "aci_fdr_holds": True,
+            "static_fdr_degrades": True,
+        },
     }
 
 
@@ -446,6 +481,8 @@ class TestReportSchema:
             "rq4_token_efficiency",
             "per_topology_agentic",
             "live_llm_probe",
+            "local_vllm_probe",
+            "multiepoch_drift",
         }
         assert expected == set(result.keys())
 

@@ -1,0 +1,395 @@
+{
+  "meta": {
+    "contract": "C6 + C7b — full-scale end-to-end evaluation",
+    "benchmark": "RouteLLM 232-incident suite",
+    "n_incidents": 232,
+    "category_counts": {
+      "subprefix_hijack": 50,
+      "exact_prefix_hijack": 40,
+      "route_leak": 50,
+      "as_path_poisoning": 32,
+      "benign_traffic_engineering": 60
+    },
+    "fdr_alpha": 0.01,
+    "topologies": {
+      "enterprise_edge": "cisco_iosxr",
+      "tier2_transit": "juniper_junos"
+    },
+    "use_live": false,
+    "local_llm": {
+      "base_url": "http://localhost:18020/v1",
+      "model": "qwen3.8-27b",
+      "available": true
+    },
+    "generated_at": "2026-11-05T13:07:15Z"
+  },
+  "cnet_pipeline": {
+    "n_incidents": 232,
+    "n_alerts": 172,
+    "n_non_alerts": 60,
+    "fdr_alpha": 0.01,
+    "raw_score_separation": {
+      "subprefix_hijack": {
+        "n": 50,
+        "min": 0.0,
+        "mean": 0.0906,
+        "max": 0.3662
+      },
+      "exact_prefix_hijack": {
+        "n": 40,
+        "min": 0.0,
+        "mean": 0.0065,
+        "max": 0.2585
+      },
+      "route_leak": {
+        "n": 50,
+        "min": 0.0195,
+        "mean": 0.422,
+        "max": 0.9142
+      },
+      "as_path_poisoning": {
+        "n": 32,
+        "min": 0.0351,
+        "mean": 0.1533,
+        "max": 0.624
+      },
+      "benign_traffic_engineering": {
+        "n": 60,
+        "min": 0.0351,
+        "mean": 0.4223,
+        "max": 0.8845
+      }
+    },
+    "aci_window_size": 232,
+    "aci_alpha_final": 0.0015,
+    "detection": {
+      "true_positives": 172,
+      "false_positives": 0,
+      "true_negatives": 60,
+      "false_negatives": 0
+    }
+  },
+  "multiepoch_drift": {
+    "method": "ACI vs static BGPShield cutoff",
+    "target_fdr": 0.01,
+    "seed": 20260105,
+    "window_size": 500,
+    "adaptation_rate": 0.01,
+    "static_d_thresh": 0.210655,
+    "aci_q_t_trace": [
+      1.184824,
+      1.158427,
+      1.362105
+    ],
+    "aci": [
+      {
+        "epoch": 0,
+        "name": "Epoch 0 (Baseline 2021-2023)",
+        "n_updates": 1200,
+        "n_discovered": 34,
+        "n_false_positives": 0,
+        "n_true_positives": 34,
+        "empirical_fdr": 0.0
+      },
+      {
+        "epoch": 1,
+        "name": "Epoch 1 (2024 Policy Churn / IXP evolution)",
+        "n_updates": 1200,
+        "n_discovered": 12,
+        "n_false_positives": 0,
+        "n_true_positives": 12,
+        "empirical_fdr": 0.0
+      },
+      {
+        "epoch": 2,
+        "name": "Epoch 2 (2025-2026 Non-Stationary Shift)",
+        "n_updates": 1200,
+        "n_discovered": 22,
+        "n_false_positives": 0,
+        "n_true_positives": 22,
+        "empirical_fdr": 0.0
+      }
+    ],
+    "static": [
+      {
+        "epoch": 0,
+        "name": "Epoch 0 (Baseline 2021-2023)",
+        "n_updates": 1200,
+        "n_discovered": 246,
+        "n_false_positives": 8,
+        "n_true_positives": 238,
+        "empirical_fdr": 0.03252
+      },
+      {
+        "epoch": 1,
+        "name": "Epoch 1 (2024 Policy Churn / IXP evolution)",
+        "n_updates": 1200,
+        "n_discovered": 974,
+        "n_false_positives": 751,
+        "n_true_positives": 223,
+        "empirical_fdr": 0.771047
+      },
+      {
+        "epoch": 2,
+        "name": "Epoch 2 (2025-2026 Non-Stationary Shift)",
+        "n_updates": 1200,
+        "n_discovered": 1186,
+        "n_false_positives": 915,
+        "n_true_positives": 271,
+        "empirical_fdr": 0.771501
+      }
+    ],
+    "aci_max_fdr": 0.0,
+    "static_max_fdr": 0.771501,
+    "aci_fdr_holds": true,
+    "static_fdr_degrades": true
+  },
+  "rq1_attribution": {
+    "n_in_scope": 172,
+    "overall_accuracy": 0.9593,
+    "confusion_matrix": {
+      "subprefix_hijack": {
+        "subprefix_hijack": 47,
+        "exact_prefix_hijack": 3,
+        "route_leak": 0,
+        "as_path_poisoning": 0,
+        "benign_traffic_engineering": 0
+      },
+      "exact_prefix_hijack": {
+        "subprefix_hijack": 0,
+        "exact_prefix_hijack": 40,
+        "route_leak": 0,
+        "as_path_poisoning": 0,
+        "benign_traffic_engineering": 0
+      },
+      "route_leak": {
+        "subprefix_hijack": 1,
+        "exact_prefix_hijack": 2,
+        "route_leak": 47,
+        "as_path_poisoning": 0,
+        "benign_traffic_engineering": 0
+      },
+      "as_path_poisoning": {
+        "subprefix_hijack": 0,
+        "exact_prefix_hijack": 1,
+        "route_leak": 0,
+        "as_path_poisoning": 31,
+        "benign_traffic_engineering": 0
+      },
+      "benign_traffic_engineering": {
+        "subprefix_hijack": 0,
+        "exact_prefix_hijack": 0,
+        "route_leak": 0,
+        "as_path_poisoning": 0,
+        "benign_traffic_engineering": 0
+      }
+    },
+    "per_class": {
+      "subprefix_hijack": {
+        "precision": 0.9792,
+        "recall": 0.94,
+        "f1": 0.9592,
+        "support": 50
+      },
+      "exact_prefix_hijack": {
+        "precision": 0.8696,
+        "recall": 1.0,
+        "f1": 0.9302,
+        "support": 40
+      },
+      "route_leak": {
+        "precision": 1.0,
+        "recall": 0.94,
+        "f1": 0.9691,
+        "support": 50
+      },
+      "as_path_poisoning": {
+        "precision": 1.0,
+        "recall": 0.9688,
+        "f1": 0.9841,
+        "support": 32
+      },
+      "benign_traffic_engineering": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "support": 0
+      }
+    },
+    "macro_f1": 0.7685,
+    "macro_precision": 0.7698,
+    "macro_recall": 0.7698,
+    "macro_f1_present_classes": 0.9607,
+    "macro_precision_present_classes": 0.9622,
+    "macro_recall_present_classes": 0.9622,
+    "invariant_across_topologies": true
+  },
+  "rq2_self_repair": {
+    "broad_prefix": {
+      "enterprise_edge": {
+        "n": 172,
+        "pass_rate": {
+          "k=0": 0.0,
+          "k=1": 1.0,
+          "k=2": 1.0,
+          "k=3": 1.0
+        },
+        "first_pass_count": 0,
+        "repaired_count": 172,
+        "never_certified_count": 0,
+        "mean_repair_iterations": 1.0,
+        "budget": 3
+      },
+      "tier2_transit": {
+        "n": 172,
+        "pass_rate": {
+          "k=0": 0.0,
+          "k=1": 1.0,
+          "k=2": 1.0,
+          "k=3": 1.0
+        },
+        "first_pass_count": 0,
+        "repaired_count": 172,
+        "never_certified_count": 0,
+        "mean_repair_iterations": 1.0,
+        "budget": 3
+      }
+    },
+    "targeted_origin": {
+      "enterprise_edge": {
+        "n": 172,
+        "pass_rate": {
+          "k=0": 1.0,
+          "k=1": 1.0,
+          "k=2": 1.0,
+          "k=3": 1.0
+        },
+        "first_pass_count": 172,
+        "repaired_count": 0,
+        "never_certified_count": 0,
+        "mean_repair_iterations": 0.0,
+        "budget": 3
+      },
+      "tier2_transit": {
+        "n": 172,
+        "pass_rate": {
+          "k=0": 1.0,
+          "k=1": 1.0,
+          "k=2": 1.0,
+          "k=3": 1.0
+        },
+        "first_pass_count": 172,
+        "repaired_count": 0,
+        "never_certified_count": 0,
+        "mean_repair_iterations": 0.0,
+        "budget": 3
+      }
+    }
+  },
+  "rq3_blast_radius": {
+    "broad_prefix": {
+      "enterprise_edge": {
+        "n": 172,
+        "mean_blast_before_pct": 33.33,
+        "mean_blast_after_pct": 0.0,
+        "reduction_abs_pct": 33.33,
+        "reduction_relative_pct": 100.0
+      },
+      "tier2_transit": {
+        "n": 172,
+        "mean_blast_before_pct": 33.33,
+        "mean_blast_after_pct": 0.0,
+        "reduction_abs_pct": 33.33,
+        "reduction_relative_pct": 100.0
+      }
+    },
+    "targeted_origin": {
+      "enterprise_edge": {
+        "n": 172,
+        "mean_blast_before_pct": 0.0,
+        "mean_blast_after_pct": 0.0,
+        "reduction_abs_pct": 0.0,
+        "reduction_relative_pct": 0.0
+      },
+      "tier2_transit": {
+        "n": 172,
+        "mean_blast_before_pct": 0.0,
+        "mean_blast_after_pct": 0.0,
+        "reduction_abs_pct": 0.0,
+        "reduction_relative_pct": 0.0
+      }
+    }
+  },
+  "rq4_token_efficiency": {
+    "n_total": 232,
+    "n_alerts": 172,
+    "n_non_alerts": 60,
+    "tool_calls_per_alert": 3,
+    "per_call_prompt_tokens": 968.25,
+    "per_call_completion_tokens": 250.0,
+    "event_gated": {
+      "prompt_tokens": 166539.0,
+      "completion_tokens": 43000.0,
+      "total_llm_tokens": 209539.0,
+      "tool_calls": 516
+    },
+    "continuous_baseline": {
+      "prompt_tokens": 224634.0,
+      "completion_tokens": 58000.0,
+      "total_llm_tokens": 282634.0,
+      "tool_calls": 696
+    },
+    "token_savings_pct": 25.8621,
+    "tool_call_savings_pct": 25.8621,
+    "zero_token_gated_count": 60
+  },
+  "per_topology_agentic": {
+    "enterprise_edge": {
+      "vendor": "cisco_iosxr",
+      "n_in_scope": 172,
+      "n_zero_token_gated": 60,
+      "total_tool_calls": 516,
+      "total_llm_tokens": 0
+    },
+    "tier2_transit": {
+      "vendor": "juniper_junos",
+      "n_in_scope": 172,
+      "n_zero_token_gated": 60,
+      "total_tool_calls": 516,
+      "total_llm_tokens": 0
+    }
+  },
+  "live_llm_probe": {
+    "providers": {
+      "groq": {
+        "provider": "groq",
+        "model": "openai/gpt-oss-20b",
+        "latency_s": 0.658,
+        "text": "OK",
+        "prompt_tokens": 78,
+        "completion_tokens": 32
+      }
+    },
+    "success": true,
+    "chosen": {
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "latency_s": 0.658,
+      "text": "OK",
+      "prompt_tokens": 78,
+      "completion_tokens": 32
+    }
+  },
+  "local_vllm_probe": {
+    "base_url": "http://localhost:18020/v1",
+    "model": "qwen3.8-27b",
+    "success": true,
+    "latency_s": 11.271,
+    "prompt": "BGP incident routellm-091: update announcing prefix 206.223.112.0/20 with announced origin AS2497 and AS-PATH [2497, 174] was collected by rrc10. RPKI origin status is VALID; the legitimate origin is AS174. Peering context: announced AS2497 has relationship 'customer' to the legitimate origin AS174 (mutual peering: False). Title: Global Crossing leak of UUNET customer route (Jul 2004)\n\nClassify this BGP incident as one of [subprefix_hijack, exact_prefix_hijack, route_leak, as_path_poisoning, benign_traffic_engineering], give a confidence in [0,1], and a one-paragraph rationale. Return ONLY JSON: {\"classification\": ..., \"confidence\": ..., \"rationale\": ...}.",
+    "content": "\n\n{\"classification\": \"route_leak\", \"confidence\": 0.95, \"rationale\": \"The AS-PATH [2497, 174] shows that AS2497 (Global Crossing) learned the prefix 206.223.112.0/20 from its upstream provider AS174 (UUNET) and is improperly re-announcing it to the broader internet. Since AS2497 is a customer of AS174, it should only originate its own routes and must not re-advertise routes learned from its upstream. The RPKI origin is VALID and the origin AS in the path is correct (AS174), ruling out a hijack or AS-path poisoning. The incident title explicitly identifies this as a 'leak",
+    "reasoning": "Let me analyze this BGP incident carefully.\n\nKey facts:\n- Prefix: 206.223.112.0/20\n- Announced origin: AS2497 (Global Crossing)\n- AS-PATH: [2497, 174]\n- RPKI origin status: VALID\n- Legitimate origin: AS174 (UUNET)\n- Peering context: AS2497 has relationship 'customer' to AS174 (mutual peering: False)\n- Title: \"Global Crossing leak of UUNET customer route (Jul 2004)\"\n\nLet me think about what's happening here:\n\n1. The prefix 206.223.112.0/20 is legitimately owned by AS174 (UUNET) - RPKI confirms this.\n2. AS2497 (Global Crossing) is announcing this prefix.\n3. The AS-PATH is [2497, 174] - this means the route was learned from AS174 by AS2497, and then AS2497 is re-announcing it.\n4. The relationship: AS2497 is a 'customer' of AS174. This means AS174 is the upstream/provider of AS2497.\n\nWait, let me reconsider the relationship. \"announced AS2497 has relationship 'customer' to the legitimate origin AS174\" - this means AS2497 is a customer of AS174. So AS174 is the upstream of AS2497.\n\nNow, the AS-PATH is [2497, 174]. This means:\n- The route originated at AS174 (the last AS in the path)\n- AS2497 learned it from AS174\n- AS2497 is re-announcing it\n\nSince AS2497 is a customer of AS174, AS2497 should NOT be re-announcing routes it learned from its upstream (AS174). A customer should only announce its own routes, not re-announce routes learned from its provider. This is a classic route leak scenario.\n\nThe title confirms this: \"Global Crossing leak of UUNET customer route (Jul 2004)\"\n\nThis is a route leak, not a hijack. The AS-PATH is legitimate (it shows the correct origin AS174), but the customer (AS2497) is improperly re-announcing a route it learned from its upstream provider (AS174) to the rest of the internet. This is not a hijack because:\n- The origin AS in the path is correct (AS174)\n- RPKI validates the route\n- The issue is that a customer is leaking routes learned from its upstream\n\nThis is NOT:\n- subprefix_hijack: The prefix is the same /20, not a subprefix\n- exact_prefix_hijack: The origin is correct (AS174 is in the path), it's not claiming to be the origin\n- as_path_poisoning: The AS-PATH appears legitimate (2497 learned from 174)\n- benign_traffic_engineering: This is clearly a misconfiguration/leak, not intentional traffic engineering\n\nThis is a route_leak: A customer (AS2497) is re-announcing a route it learned from its upstream provider (AS174) to the broader internet, which it should not do. The AS-PATH shows the correct origin, but the propagation is improper.\n\nConfidence: The title explicitly says \"leak\", the AS-PATH is legitimate, RPKI is valid, and the relationship is customer-to-upstream. This is a textbook route leak. I'd give this high confidence, around 0.95.\n",
+    "prompt_tokens": 241,
+    "completion_tokens": 1024,
+    "error": null
+  }
+}

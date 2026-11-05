@@ -25,6 +25,11 @@ Two execution back-ends are supported:
 * **Live** (``use_live=True``): an ``httpx`` client against Groq or OpenRouter is
   used for the Phase-2 attribution and rationale, with resilient retry and a
   deterministic fallback on any transport/parse error.
+* **Local vLLM** (``use_local_vllm=True``): an :class:`LocalVLLMClient` against a
+  locally served model (default ``qwen3.8-27b`` on ``http://localhost:18020/v1``)
+  drives the Phase-2 attribution and the Phase-3 repair synthesis at zero
+  external cost, capturing the model's chain-of-thought into the diagnosis
+  rationale. This is the on-prem back-end added by contract C7b.
 * **Offline** (``use_live=False``, default): a high-fidelity deterministic
   reasoning engine mirrors the taxonomy heuristics so every benchmark run is
   reproducible at zero LLM cost.
@@ -58,6 +63,61 @@ try:  # optional .env loader (never fatal)
     from dotenv import load_dotenv
 except Exception:  # pragma: no cover
     load_dotenv = None  # type: ignore[assignment]
+
+
+# --------------------------------------------------------------------------- #
+# Local (on-prem) vLLM client — contract C7b
+# --------------------------------------------------------------------------- #
+class LocalVLLMClient:
+    """Minimal OpenAI-compatible client for a locally served vLLM endpoint.
+
+    Default target is the local ``qwen3.8-27b`` deployment
+    (``http://localhost:18020/v1``). The response may carry a ``reasoning``
+    (or ``reasoning_content``) field on the message object; both variants are
+    normalized so callers can fold the model's chain-of-thought into the
+    diagnosis rationale at zero external cost.
+    """
+
+    def __init__(
+        self,
+        base_url: str = "http://localhost:18020/v1",
+        model: str = "qwen3.8-27b",
+        timeout: float = 30.0,
+    ):
+        self.base_url = base_url.rstrip("/")
+        self.model = model
+        self.timeout = timeout
+
+    def chat(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        max_tokens: int = 1024,
+        temperature: float = 0.1,
+    ) -> dict:
+        with httpx.Client(timeout=self.timeout) as client:
+            payload = {
+                "model": self.model,
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                "max_tokens": max_tokens,
+                "temperature": temperature,
+            }
+            resp = client.post(f"{self.base_url}/chat/completions", json=payload)
+            resp.raise_for_status()
+            data = resp.json()
+            choice = data["choices"][0]["message"]
+            reasoning = choice.get("reasoning") or choice.get("reasoning_content") or ""
+            content = choice.get("content") or ""
+            usage = data.get("usage", {})
+            return {
+                "content": content,
+                "reasoning": reasoning,
+                "prompt_tokens": usage.get("prompt_tokens", 0),
+                "completion_tokens": usage.get("completion_tokens", 0),
+            }
 
 
 # --------------------------------------------------------------------------- #
@@ -216,6 +276,8 @@ class TriageAgent:
         self,
         use_live: bool = False,
         provider: str = "groq",
+        use_local_vllm: bool = False,
+        local_vllm_client: Optional[LocalVLLMClient] = None,
         use_pybatfish: bool = False,
         initial_strategy: str = "targeted_origin",
         max_repair: int = REPAIR_BUDGET,
@@ -227,6 +289,12 @@ class TriageAgent:
             raise ValueError(f"unsupported initial strategy: {initial_strategy!r}")
 
         self.use_live = use_live
+        self.use_local_vllm = use_local_vllm
+        self.local_vllm_client = (
+            local_vllm_client
+            if local_vllm_client is not None
+            else (LocalVLLMClient() if use_local_vllm else None)
+        )
         self.provider = provider
         self.initial_strategy = initial_strategy
         self.max_repair = int(max_repair)
@@ -316,6 +384,10 @@ class TriageAgent:
     def _classify(
         self, envelope: AlertEnvelope, facts: Dict[str, Any]
     ) -> Tuple[str, float, str]:
+        if self.use_local_vllm:
+            local = self._classify_local_vllm(envelope, facts)
+            if local is not None:
+                return local
         if self.use_live:
             live = self._classify_live(envelope, facts)
             if live is not None:
@@ -384,7 +456,43 @@ class TriageAgent:
         rpki: RPKIValidationFact = facts["rpki"]
         peering: PeeringDBFact = facts["peering"]
         looking: LookingGlassFact = facts["looking"]
-        user = (
+        user = self._attribution_user_prompt(envelope, rpki, peering, looking)
+        text, (pt, ct) = self._llm_chat(
+            prompts.SYSTEM_PROMPT + "\n\n" + prompts.DIAGNOSTIC_HEURISTICS
+            + "\n\n" + prompts.TAXONOMY_MAPPING_RULES,
+            user,
+        )
+        if text is None:
+            return None  # -> deterministic fallback
+        self.telemetry.llm_calls += 1
+        self.telemetry.prompt_tokens += pt
+        self.telemetry.completion_tokens += ct
+
+        parsed = self._parse_json_object(text)
+        if parsed is None:
+            return None
+        label = parsed.get("classification")
+        if label not in _CATEGORY_ORDER:
+            return None
+        try:
+            confidence = float(parsed.get("confidence", 0.5))
+        except (TypeError, ValueError):
+            confidence = 0.5
+        confidence = max(0.0, min(1.0, confidence))
+        rationale = str(parsed.get("rationale", "")) or self._category_rationale(
+            label, _feature_signals(envelope, rpki, peering, looking)
+        )
+        return label, round(confidence, 3), rationale
+
+    @staticmethod
+    def _attribution_user_prompt(
+        envelope: AlertEnvelope,
+        rpki: RPKIValidationFact,
+        peering: PeeringDBFact,
+        looking: LookingGlassFact,
+    ) -> str:
+        """The Phase-2 attribution user message, shared by live and local-LLM modes."""
+        return (
             "Incident: " + json.dumps(
                 {
                     "target_prefix": envelope.target_prefix,
@@ -412,18 +520,36 @@ class TriageAgent:
             '"as_path_poisoning","benign_traffic_engineering"],'
             ' "confidence": number in [0,1], "rationale": short string}.'
         )
-        text, (pt, ct) = self._llm_chat(
-            prompts.SYSTEM_PROMPT + "\n\n" + prompts.DIAGNOSTIC_HEURISTICS
-            + "\n\n" + prompts.TAXONOMY_MAPPING_RULES,
-            user,
-        )
-        if text is None:
-            return None  # -> deterministic fallback
-        self.telemetry.llm_calls += 1
-        self.telemetry.prompt_tokens += pt
-        self.telemetry.completion_tokens += ct
 
-        parsed = self._parse_json_object(text)
+    def _classify_local_vllm(
+        self, envelope: AlertEnvelope, facts: Dict[str, Any]
+    ) -> Optional[Tuple[str, float, str]]:
+        """Phase-2 attribution against the local on-prem vLLM deployment (C7b).
+
+        Runs on the local ``qwen3.8-27b`` endpoint; the model's chain-of-thought
+        (``reasoning`` field) is captured into the diagnosis rationale. Any
+        transport / parse failure degrades to the deterministic engine.
+        """
+        if self.local_vllm_client is None:
+            return None
+        rpki: RPKIValidationFact = facts["rpki"]
+        peering: PeeringDBFact = facts["peering"]
+        looking: LookingGlassFact = facts["looking"]
+        user = self._attribution_user_prompt(envelope, rpki, peering, looking)
+        try:
+            resp = self.local_vllm_client.chat(
+                prompts.SYSTEM_PROMPT + "\n\n" + prompts.DIAGNOSTIC_HEURISTICS
+                + "\n\n" + prompts.TAXONOMY_MAPPING_RULES,
+                user,
+                max_tokens=1024,
+            )
+        except Exception:  # noqa: BLE001 - resilient fallback to offline
+            return None
+        self.telemetry.llm_calls += 1
+        self.telemetry.prompt_tokens += int(resp.get("prompt_tokens", 0))
+        self.telemetry.completion_tokens += int(resp.get("completion_tokens", 0))
+
+        parsed = self._parse_json_object(resp["content"])
         if parsed is None:
             return None
         label = parsed.get("classification")
@@ -437,6 +563,9 @@ class TriageAgent:
         rationale = str(parsed.get("rationale", "")) or self._category_rationale(
             label, _feature_signals(envelope, rpki, peering, looking)
         )
+        reasoning = (resp.get("reasoning") or "").strip()
+        if reasoning:
+            rationale = f"{rationale} [Local Qwen 27B reasoning: {reasoning[:800]}]"
         return label, round(confidence, 3), rationale
 
     @staticmethod
@@ -556,6 +685,17 @@ class TriageAgent:
                 strategy = self.initial_strategy
             else:
                 strategy = self._repair_directive(prev.simulation_traceback if prev else None)
+            if self.use_local_vllm and k > 0:
+                # Phase-3 closed-loop: let the local LLM reason over the previous
+                # traceback and emit a repaired vendor configuration. Any failure
+                # falls back to the deterministic targeted-origin repair.
+                llm_candidate = self._synthesize_local_vllm(
+                    vendor, rogue_prefix, rogue_as, strategy,
+                    prev.simulation_traceback if prev else None,
+                )
+                if llm_candidate is not None:
+                    self._last_candidates.append(llm_candidate)
+                    return llm_candidate
             candidate = self._synthesize(vendor, rogue_prefix, rogue_as, strategy)
             self._last_candidates.append(candidate)
             return candidate
@@ -581,6 +721,67 @@ class TriageAgent:
         if "LOOP" in traceback:
             return "targeted_origin"
         return "targeted_origin"
+
+    def _synthesize_local_vllm(
+        self,
+        vendor: str,
+        rogue_prefix: str,
+        rogue_as: int,
+        strategy: str,
+        prev_traceback: Optional[str],
+    ) -> Optional[CandidateMitigation]:
+        """Phase-3 mitigation synthesis via the local on-prem vLLM (C7b).
+
+        The model receives the vendor, the rogue prefix / origin-AS, and (for
+        repair iterations) the previous Batfish traceback digest ``E_k`` plus the
+        reflection instructions, and is asked for a JSON vendor configuration.
+        Any transport / parse failure degrades to the deterministic synthesizer
+        so the repair loop always terminates within budget.
+        """
+        if self.local_vllm_client is None:
+            return None
+        user = (
+            "Synthesize a vendor-compliant BGP mitigation that isolates rogue "
+            f"origin AS{rogue_as} announcing {rogue_prefix} on a {vendor} device. "
+            f"Prefer strategy: {strategy}. "
+            + (f"Previous verification traceback E_k:\n{prev_traceback}\n\n"
+               "The previous candidate failed the invariant predicate; repair it "
+               "so it isolates only the rogue path with zero collateral blast.\n\n"
+               if prev_traceback else "")
+            + "Return ONLY JSON: "
+            '{"configuration_commands": string, "intended_action": one of '
+            '["drop","prepend","set_local_pref","set_community"]}.'
+        )
+        system = (
+            prompts.SYSTEM_PROMPT + "\n\n" + prompts.SAFETY_CONSTRAINTS
+            + "\n\n" + prompts.REFLECTION_INSTRUCTIONS
+        )
+        try:
+            resp = self.local_vllm_client.chat(
+                system, user, max_tokens=1024, temperature=0.1
+            )
+        except Exception:  # noqa: BLE001 - resilient fallback to deterministic
+            return None
+        self.telemetry.llm_calls += 1
+        self.telemetry.prompt_tokens += int(resp.get("prompt_tokens", 0))
+        self.telemetry.completion_tokens += int(resp.get("completion_tokens", 0))
+
+        parsed = self._parse_json_object(resp["content"])
+        if parsed is None:
+            return None
+        cfg = str(parsed.get("configuration_commands", "")).strip()
+        if not cfg:
+            return None
+        action = parsed.get("intended_action", "drop")
+        if action not in ("drop", "prepend", "set_local_pref", "set_community"):
+            action = "drop"
+        return CandidateMitigation(
+            incident_id=f"triage-{rogue_as}",
+            vendor=vendor if vendor in ("cisco_ios", "cisco_iosxr") else "cisco_ios",
+            policy_type="route_map",
+            configuration_commands=cfg,
+            intended_action=action,  # type: ignore[assignment]
+        )
 
     def _synthesize(
         self,
