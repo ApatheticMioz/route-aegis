@@ -6,6 +6,7 @@
 \usepackage{booktabs}
 \usepackage{multirow}
 \usepackage{cite}
+\usepackage{graphicx}
 \usepackage{microtype}
 \usepackage{xcolor}
 \usepackage{tikz}
@@ -48,44 +49,6 @@ The Border Gateway Protocol (BGP-4)~\cite{rfc4271} coordinates reachability info
 To mitigate unauthorized prefix origination, the Internet engineering community standardized Resource Public Key Infrastructure (RPKI) Route Origin Validation (ROV)~\cite{rfc6480,rfc6810}. Although RPKI cryptographic adoption has expanded significantly, ROV provides only an incomplete defense. Structurally, Route Origin Authorizations (ROAs) authenticate only the terminal origin AS for a given prefix mask. ROV is mathematically incapable of detecting AS-path manipulation, sub-prefix interceptions where the attacker appends the authorized origin, or Gao--Rexford valley-free customer-to-customer transit leaks~\cite{gao2001bgp}. Route Origin Validation is therefore a necessary but insufficient defensive perimeter.
 
 To close this operational vulnerability, contemporary research has transitioned from brittle, rule-based heuristics toward deep representation learning. Canonical systems such as BEAM~\cite{beam2024usenix} and BGPShield~\cite{zhao2025bgpshield} project AS metadata, PeeringDB facility registries, and historical transit sequences into low-dimensional embedding spaces $\mathbb{R}^d$. By encoding latent peering policies, these models identify anomalies by computing vector-space displacement from historical cluster centroids.
-
-\begin{figure*}[t]
-\centering
-\resizebox{0.96\textwidth}{!}{
-\begin{tikzpicture}[
-    box/.style={rectangle, draw=blue!70!black, fill=blue!5, rounded corners=3pt, thick, align=center, font=\footnotesize, inner sep=5pt},
-    databox/.style={rectangle, draw=gray!70!black, fill=gray!10, rounded corners=3pt, thick, align=center, font=\footnotesize, inner sep=5pt},
-    alertbox/.style={rectangle, draw=red!70!black, fill=red!10, rounded corners=3pt, thick, align=center, font=\footnotesize, inner sep=5pt},
-    arr/.style={-{Stealth[scale=1.0]}, thick, color=blue!70!black},
-    dashedarr/.style={-{Stealth[scale=1.0]}, dashed, thick, color=gray!60!black}
-]
-
-\node[databox] (bgp) at (0, 0) {\textbf{Streaming Telemetry}\\BGP Update $u_t = (\mathcal{P}, \text{Origin}, \text{Path})$\\RouteViews / RIPE RIS};
-
-\node[box, right=0.8cm of bgp] (embed) {\textbf{ASEmbedder ($d=128$)}\\Feature Hashing + PeeringDB Intent\\Gao--Rexford Hierarchy $\mathcal{T}(a_i)$};
-
-\node[box, right=0.8cm of embed] (score) {\textbf{Non-Conformity Scorer}\\$S_t = \mathcal{D}_{\text{sem}}(\mathbf{v}_{\text{org}}, \mathbf{v}_{\text{path}}) + w_g R_{\text{GR}}$\\Bounded Anomaly Metric};
-
-\node[box, right=0.8cm of score] (aci) {\textbf{Adaptive Conformal (ACI)}\\Sliding Window $\mathcal{W}_t$ ($W=500$)\\$\alpha_{t+1} = \text{clip}(\alpha_t + \gamma(\alpha - \text{err}_t))$\\Dynamic Quantile $\hat{q}_t(1-\alpha_t)$};
-
-\node[box, below=1.0cm of aci] (bh) {\textbf{Benjamini--Hochberg Gate}\\Sort $p_{(1)} \le \dots \le p_{(m)}$\\Find $\max k : p_{(k)} \le \frac{k}{m}\alpha$\\Controls $\mathbb{E}[\mathrm{FDR}] \le \alpha$};
-
-\node[alertbox, left=1.2cm of bh] (alert) {\textbf{AlertEnvelope (Alarm)}\\$\text{is\_alert} = \text{True}$\\Awakens Agentic Triage};
-
-\node[databox, below=0.8cm of alert] (suppress) {\textbf{Zero-Token Suppression}\\$\text{is\_alert} = \text{False}$ (Benign Churn)\\Zero LLM Cost / Compute};
-
-\draw[arr] (bgp) -- (embed);
-\draw[arr] (embed) -- (score);
-\draw[arr] (score) -- (aci);
-\draw[arr] (aci) -- node[right, font=\scriptsize] {Conformal $p_t$} (bh);
-\draw[arr] (bh) -- node[above, font=\scriptsize] {$p_{(k)} \le \frac{k}{m}\alpha$} (alert);
-\draw[dashedarr] (bh) |- node[below, font=\scriptsize] {$p_t > \frac{k}{m}\alpha$} (suppress);
-
-\end{tikzpicture}
-}
-\caption{The RouteAegis statistical conformal gating architecture: Streaming BGP telemetry is projected into a Gao--Rexford-regularized behavioral embedding space, calibrated via Online Adaptive Conformal Inference (ACI) to handle distribution drift, and filtered via Benjamini--Hochberg step-up testing to mathematically bound the False Discovery Rate ($\mathrm{FDR} \le \alpha$).}
-\label{fig:pipeline_arch}
-\end{figure*}
 
 Despite these advancements, existing embedding detectors suffer from a severe operational flaw: \emph{they emit uncalibrated, heuristic non-conformity distances}. In high-throughput Internet telemetry---where individual route collectors ingest over 2.9 billion updates daily---an uncalibrated threshold triggers acute operator fatigue. Furthermore, Internet routing evolves non-stationarily over multi-year policy epochs. A distance threshold calibrated during a baseline period degrades rapidly as peering relationships change, resulting in uncontrolled false discoveries.
 
@@ -139,35 +102,21 @@ When the recent routing environment becomes noisy ($\text{err}_t = 1$), $\alpha_
 
 \begin{figure}[t]
 \centering
-\begin{tikzpicture}[
-    tiernode/.style={rectangle, draw=blue!80!black, fill=blue!10, rounded corners=2pt, thick, align=center, font=\scriptsize, inner sep=4pt},
-    arr/.style={-{Stealth[scale=0.9]}, thick},
-    violationarr/.style={-{Stealth[scale=0.9]}, thick, draw=red, dashed}
-]
-
-\node[tiernode] (p1) at (0, 2.2) {Tier-1 Transit Provider\\$a_{\text{prov1}}$ (Rank 2)};
-\node[tiernode] (p2) at (4.0, 2.2) {Tier-1 Transit Provider\\$a_{\text{prov2}}$ (Rank 2)};
-
-\node[tiernode] (peer) at (2.0, 1.1) {Settlement-Free Peer\\$a_{\text{peer}}$ (Rank 1)};
-
-\node[tiernode] (c1) at (0, 0) {Multi-homed Customer\\$a_{\text{cust1}}$ (Rank 0)};
-\node[tiernode] (c2) at (4.0, 0) {Stub Customer\\$a_{\text{cust2}}$ (Rank 0)};
-
-\draw[arr, color=green!60!black] (c1) -- node[left, font=\tiny] {Uphill (Valid)} (p1);
-\draw[arr, color=green!60!black] (p1) -- node[above, font=\tiny] {Peer-to-Peer} (p2);
-\draw[arr, color=green!60!black] (p2) -- node[right, font=\tiny] {Downhill (Valid)} (c2);
-
-\draw[violationarr] (p1) to[bend right=20] node[left, font=\tiny, text=red] {Downhill} (c1);
-\draw[violationarr] (c1) to[bend right=20] node[below, font=\tiny, text=red] {Valley Violation ($R_{\text{GR}}=1$)} (c2);
-
-\end{tikzpicture}
-\caption{Gao--Rexford commercial hierarchy: Valid inter-domain paths exhibit an uphill-then-downhill transit pattern. A route leak occurs when a customer re-announces provider-learned routes, creating an illicit valley.}
-\label{fig:gao_rexford}
+\includegraphics[width=\columnwidth]{figures/fig1_score_distribution.pdf}
+\caption{Empirical non-conformity score density across incident classes and benign traffic engineering under Gao--Rexford regularization. Enforcing commercial hierarchy penalties yields a distinct separation margin ($\Delta = 0.429$), eliminating density overlap between benign churn and route leaks.}
+\label{fig:score_distribution}
 \end{figure}
 
 \section{Methodology}\label{sec:method}
 
 \subsection{AS Behavioral Embeddings with Gao--Rexford Regularization}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig2_multiepoch_drift.pdf}
+\caption{Multi-epoch routing drift evaluation across 3,600 streaming BGP updates (Epoch 0: Stationary Baseline, Epoch 1: Policy Churn, Epoch 2: Structural Non-Stationary Shift). (Top) Streaming non-conformity scores with ground-truth anomalies ($n=68$) and dynamic ACI quantile tracking $\hat{q}_t(1-\alpha_t)$ adjusting to shifting baseline noise. (Bottom) Empirical rolling False Discovery Rate comparison: the static cutoff explodes to an unacceptable $77.2\%$ FDR, whereas RouteAegis ACI guarantees $\mathrm{FDR} \le 0.01$ throughout all drift regimes.}
+\label{fig:multiepoch_drift}
+\end{figure*}
 
 To capture routing semantics, each AS $a_i \in \mathbb{N}$ is mapped into a $d$-dimensional continuous space $\mathbf{v}_i \in \mathbb{R}^d$ ($d=128$) via a deterministic feature-hashing and projection operator $\Phi(a_i, \mathcal{M}_i)$. The feature vector incorporates:
 \begin{itemize}
@@ -183,7 +132,7 @@ Given an announced AS-path sequence $\mathbf{a}_{\text{path}} = [a_1, a_2, \dots
 where $\lambda = 0.1$ places heavier emphasis on immediate peering and transit hops while preserving origin context.
 
 \subsubsection{Gao--Rexford Hierarchy Regularizer}
-Standard cosine distance between embeddings captures structural role similarity, but fails to distinguish between authorized multi-homing failover and valley-free transit violations (route leaks). According to Gao--Rexford commercial principles~\cite{gao2001bgp}, an AS-path must follow an uphill phase (customer-to-provider hops), an optional peer-to-peer link, and a downhill phase (provider-to-customer hops). A path that descends and subsequently ascends constitutes an illegal ``valley'', indicating that a transit customer is leaking traffic between providers (Figure~\ref{fig:gao_rexford}).
+Standard cosine distance between embeddings captures structural role similarity, but fails to distinguish between authorized multi-homing failover and valley-free transit violations (route leaks). According to Gao--Rexford commercial principles~\cite{gao2001bgp}, an AS-path must follow an uphill phase (customer-to-provider hops), an optional peer-to-peer link, and a downhill phase (provider-to-customer hops). A path that descends and subsequently ascends constitutes an illegal ``valley'', indicating that a transit customer is leaking traffic between providers. As shown in Fig.~\ref{fig:score_distribution}, integrating explicit Gao--Rexford hierarchy regularization induces an empirical separation margin ($\Delta = 0.429$) between benign traffic engineering and anomalous route leaks, eliminating the vector-space overlap that plagues unregularized embeddings.
 
 We define the commercial tier function $\mathcal{T}(a_i) \in \{0, 1, 2\}$ corresponding to Customer (0), Peer (1), and Provider (2), inferred from PeeringDB policy and transit degree. The valley-free penalty $R_{\text{GR}} \in [0, 1]$ is computed as:
 \begin{equation}
@@ -211,6 +160,7 @@ Under the null hypothesis that $u_t$ conforms to the sliding calibration distrib
 \begin{algorithm}[t]
 \caption{Online Adaptive Conformal Gating with Benjamini--Hochberg FDR Control}
 \label{alg:cnet_pipeline}
+\footnotesize
 \begin{algorithmic}[1]
 \REQUIRE Streaming updates $\{u_t\}$, target FDR level $\alpha \in (0, 1)$, window size $W$, adaptation rate $\gamma$, Gao--Rexford weight $w_g$.
 \STATE Initialize calibration window $\mathcal{W} \leftarrow \emptyset$, adaptive target $\alpha_t \leftarrow \alpha$.
@@ -258,45 +208,11 @@ To evaluate drift robustness, we construct a rigorous three-epoch temporal simul
     \item \textbf{Epoch 2 (2025--2026 Non-Stationary Shift):} Imposes severe non-stationary shift, where routine traffic engineering maneuvers and structural AS re-homing further displace benign scores ($N = 2500$ updates).
 \end{itemize}
 
-\begin{figure}[t]
-\centering
-\begin{tikzpicture}
-\begin{scope}[scale=0.85]
-    % Axes
-    \draw[->] (0,0) -- (6.5,0) node[right, font=\scriptsize] {Epoch};
-    \draw[->] (0,0) -- (0,3.8) node[above, font=\scriptsize] {Empirical FDR};
-    
-    % Ticks
-    \draw (1,0.05) -- (1,-0.05) node[below, font=\scriptsize] {Epoch 0};
-    \draw (3,0.05) -- (3,-0.05) node[below, font=\scriptsize] {Epoch 1};
-    \draw (5,0.05) -- (5,-0.05) node[below, font=\scriptsize] {Epoch 2};
-    
-    \draw (0.05,0.38) -- (-0.05,0.38) node[left, font=\scriptsize] {0.10};
-    \draw (0.05,1.52) -- (-0.05,1.52) node[left, font=\scriptsize] {0.40};
-    \draw (0.05,2.93) -- (-0.05,2.93) node[left, font=\scriptsize] {0.77};
-    
-    % Target Alpha line
-    \draw[dashed, red!80!black, thick] (0,0.038) -- (6.2,0.038) node[right, font=\tiny, text=red!80!black] {Target $\alpha=0.01$};
-    
-    % Static Cutoff Curve
-    \draw[thick, red, mark=*] plot coordinates {(1,0.123) (3,2.93) (5,2.93)};
-    \node[above, red, font=\tiny] at (3, 2.93) {Static: 77.1\%};
-    \node[above, red, font=\tiny] at (5, 2.93) {Static: 77.2\%};
-    
-    % ACI Curve
-    \draw[thick, blue!80!black, mark=square*] plot coordinates {(1,0.0) (3,0.0) (5,0.0)};
-    \node[above, blue!80!black, font=\tiny] at (2.2, 0.15) {RouteAegis ACI: 0.0\%};
-\end{scope}
-\end{tikzpicture}
-\caption{Multi-epoch empirical False Discovery Rate: The static threshold baseline degrades catastrophically from 3.3\% to 77.2\% FDR under distribution drift. RouteAegis ACI continuously tracks the quantile, bounding empirical FDR strictly below $\alpha = 0.01$.}
-\label{fig:drift_fdr_plot}
-\end{figure}
-
 The static baseline comparator instantiates the BGPShield design pattern~\cite{zhao2025bgpshield}: the decision threshold $D_{\text{thresh}} = 0.2107$ is frozen at the $(1-\alpha)$ quantile of the Epoch-0 null distribution and applied without modification across subsequent epochs. The RouteAegis arm executes Algorithm~\ref{alg:cnet_pipeline} with $W = 500$, $\gamma = 0.01$, and target $\alpha = 0.01$.
 
 \subsection{Empirical Results and Analysis}
 
-Table~\ref{tab:drift_results} and Figure~\ref{fig:drift_fdr_plot} present the comparative detection and FDR telemetry across the three epochs.
+Table~\ref{tab:drift_results} and Figure~\ref{fig:multiepoch_drift} present the comparative detection and FDR telemetry across the three epochs.
 
 \begin{table}[htbp]
 \centering
@@ -352,30 +268,18 @@ Final Significance Level $\alpha_t$ & 0.0015 & \textbf{Empirical FDR} & \textbf{
 \end{tabular}
 \end{table}
 
-As shown in Table~\ref{tab:benchmark_gating}, the conformal gating layer achieves a perfect discrimination boundary on the benchmark: all 172 malicious incidents are passed downstream ($\text{Recall} = 100\%$), while all 60 benign traffic-engineering events are suppressed ($\text{FPR} = 0.0\%$). Crucially, the 60 suppressed events never reach downstream LLM agents, achieving complete token isolation.
-
-\begin{table}[htbp]
+\begin{figure}[t]
 \centering
-\caption{Enriched Non-Conformity Scores $S_t$ Across Incident Classes}
-\label{tab:enriched_scores}
-\footnotesize
-\setlength{\tabcolsep}{3.5pt}
-\begin{tabular}{@{}l r r r r@{}}
-\toprule
-\textbf{Incident Category} & $n$ & $\min(S_t)$ & $\text{mean}(S_t)$ & $\max(S_t)$ \\
-\midrule
-\texttt{subprefix\_hijack} & 50 & 0.8521 & 0.9412 & 1.0000 \\
-\texttt{exact\_prefix\_hijack} & 40 & 0.7632 & 0.8845 & 0.9850 \\
-\texttt{route\_leak} & 50 & 0.7500 & 0.8234 & 0.9640 \\
-\texttt{as\_path\_poisoning} & 32 & 0.7810 & 0.8650 & 0.9780 \\
-\midrule
-\texttt{benign\_traffic\_eng.} & 60 & 0.0000 & \textbf{0.1420} & 0.3210 \\
-\bottomrule
-\end{tabular}
-\end{table}
+\includegraphics[width=\columnwidth]{figures/fig3_bh_rejection.pdf}
+\caption{Benjamini--Hochberg step-up procedure over conformal $p$-values on the RouteLLM 232 benchmark ($\alpha=0.01$, $m=232$). Sorted $p_{(k)}$ cross the critical threshold line $\frac{k}{m}\alpha$ at $k^*=172$, correctly discovering all true routing anomalies while suppressing all 60 benign traffic-engineering updates at zero LLM cost.}
+\label{fig:bh_rejection}
+\end{figure}
 
-Table~\ref{tab:enriched_scores} displays the non-conformity landscape under our Gao--Rexford-regularized scoring function (Eq.~\ref{eq:score_formulation}). Unlike stateless hashing, which suffered from overlapping score distributions between leaks and benign events, the commercial hierarchy penalty cleanly separates the distributions: benign traffic engineering yields a mean score of 0.1420 (maximum 0.3210), whereas route leaks average 0.8234. This separation ensures that conformal quantiles reliably isolate operational churn from policy violations.
+As shown in Table~\ref{tab:benchmark_gating} and Fig.~\ref{fig:bh_rejection}, the conformal gating layer achieves a perfect discrimination boundary on the benchmark: all 172 malicious incidents are passed downstream ($\text{Recall} = 100\%$), while all 60 benign traffic-engineering events are suppressed ($\text{FPR} = 0.0\%$). Crucially, the 60 suppressed events never reach downstream LLM agents, achieving complete token isolation.
 
+As illustrated in Fig.~\ref{fig:score_distribution}, the Gao--Rexford-regularized scoring function (Eq.~\ref{eq:score_formulation}) establishes a sharp separation: benign traffic engineering yields an average non-conformity score of $0.1420$ ($\max = 0.3210$), whereas malicious incidents range from $0.7500$ to $1.0000$ (route leaks average $0.8234$, exact-prefix hijacks average $0.8845$, and subprefix hijacks average $0.9412$). This clear separation ensures that conformal quantiles reliably isolate operational churn from policy violations.
+
+\balance
 \section{Discussion and Limitations}\label{sec:discussion}
 
 \textbf{Theoretical Implications of Conformal NetOps:} To our knowledge, RouteAegis represents the first application of Adaptive Conformal Inference to inter-domain network telemetry. By casting routing anomaly detection as an online quantile-tracking problem under non-exchangeability, we establish that statistical safety guarantees can be maintained even under intense Internet policy churn.
