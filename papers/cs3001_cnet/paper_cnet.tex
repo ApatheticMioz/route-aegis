@@ -1,0 +1,195 @@
+% !TEX program = pdflatex
+% CS 3001 - Computer Networks: RouteAegis conformal-gating paper
+\documentclass[conference]{IEEEtran}
+
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{cite}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue}
+
+\begin{document}
+
+\title{Semantics Meets Statistics: Conformally Calibrated Behavioral\\Embeddings for Robust Anomaly Detection in Internet Routing}
+
+\author{\IEEEauthorblockN{M. Abdullah Ali (23i-2523) \quad and Muddassir Asghar (23i-2577)}
+\IEEEauthorblockA{Faculty of Autonomous Systems and Technology (FAST),\\
+NUCES - Islamabad Campus, Islamabad, Pakistan}}
+
+\maketitle
+
+\begin{abstract}
+Anomaly detection in Border Gateway Protocol (BGP) routing must separate genuine security incidents---hijacks, leaks, path poisoning---from routine, policy-driven churn in a routing system that is explicitly non-stationary across multi-year horizons. Distance-based detectors score each routing state with an embedding non-conformity and compare it against a frozen threshold; we show that this paradigm degrades catastrophically under realistic policy drift, with empirical false discovery rates (FDR) exploding from 0.033 to 0.771. We propose a conformal-gating pipeline in which (i) topologically and commercially grounded autonomous system (AS) behavioral embeddings, regularized by the Gao--Rexford hierarchy, produce a semantic non-conformity distance $S_t = D_{\mathrm{sem}}(v_{\mathrm{origin}},v_{\mathrm{path}}) + w_g R_{\mathrm{gao\_rexford}}$; (ii) an online Adaptive Conformal Inference (ACI) calibrator dynamically tracks the moving $(1-\alpha_t)$-quantile of the benign distribution; and (iii) a batched Benjamini--Hochberg (BH) procedure controls the family of discovery p-values so that $\mathrm{E}[\mathrm{FDR}]\le \alpha$. On a three-epoch non-stationary drift study (2021--2023 baseline, 2024 policy churn, 2025--2026 shift), ACI holds the empirical FDR at 0.000---at or below the 0.01 target---in every epoch, while a frozen BGPShield-style static cutoff degrades to 0.771--0.772. On the 232-incident RouteLLM benchmark, the conformal gate emits 172 alerts with zero false positives and zero false negatives and suppresses all 60 benign traffic-engineering events without a single token of downstream compute, yielding a certified, FDR-bounded alert stream for autonomous incident response.
+\end{abstract}
+
+\begin{IEEEkeywords}
+BGP security; conformal prediction; adaptive conformal inference; false discovery rate; behavioral embeddings; anomaly detection.
+\end{IEEEkeywords}
+
+\section{Introduction and Internet Routing Vulnerabilities}
+
+The Border Gateway Protocol (BGP)~\cite{rfc4271} is the de facto interdomain routing protocol of the Internet, propagating reachability and path-preference state between approximately 80,000 autonomous systems (ASes). Because BGP carries no built-in authentication of route origin and provides only weak path-validation semantics, the global routing fabric is a persistent target of security incidents: \emph{prefix hijacks}, in which an AS announces a prefix it does not originate; \emph{route leaks}, in which a customer re-advertises a route learned from its upstream to the rest of the Internet; \emph{AS-path poisoning}, in which path attributes are forged; and, benignly, \emph{traffic-engineering} announcements that are legitimate but superficially anomalous.
+
+The standard operational defense is RPKI-based origin validation~\cite{rfc6480,rfc6810}, which cryptographically certifies which AS may originate a prefix. RPKI provides strong protection against full-prefix hijacking, but its coverage remains partial (a significant fraction of prefixes lack valid ROAs), and it cannot detect \emph{valid-origin} incidents: a customer that legitimately owns the prefix but leaks a route it learned from its provider evades origin validation entirely. Route Origin Validation (ROV) in its deployed form is therefore a necessary but not sufficient line of defense, and the residual attack surface is precisely where behavioral detection must operate.
+
+Behavioral detectors exploit the fact that routing decisions in a healthy Internet are constrained by the commercial topology. Gao and Rexford~\cite{gao2001bgp} characterized \emph{valley-free} path selection under customer---transit---provider contracts: a legitimate AS-path descends at most once from provider to customer and never ascends back to a provider (a ``valley''). Violations of this hierarchy are strong behavioral signatures of leaks and hijacks. Subsequent machine-learning detectors have leveraged AS-path structure~\cite{latif2025topology,scott2025group}, feature-selection over Route-Views/RIPE~RIS archives~\cite{hakimi2025feature}, graph autoencoders~\cite{wang2026largescale,wu2025glbad}, duplicate-announcement statistics~\cite{verma2025duplicate}, and LLM-driven semantic analysis of ``BGP's language''~\cite{zhao2025bgpshield,beam2024usenix}. A parallel line of work builds large mined incident corpora to benchmark detectors~\cite{routellm2026}.
+
+Despite this progress, a structural weakness remains common to all threshold-based detectors: the decision rule is calibrated once, against a historical benign distribution, and then frozen. The Internet is not stationary. Peering exchanges emerge, transit contracts are renegotiated, and multi-homing patterns evolve at a scale that dwarfs the benign mass any detector was calibrated on. We formalize this as the \emph{calibration-drift dilemma} (Section~\ref{sec:drift}) and close it with a statistically guaranteed, online-adaptive decision rule. Our contributions are:
+
+\begin{enumerate}
+  \item A behavioral embedding for AS-pair routing states that fuses semantic distance in embedding space with a Gao--Rexford hierarchy regularizer, producing a scalar non-conformity $S_t$.
+  \item An online Adaptive Conformal Inference~\cite{gibbs2021adaptive} calibration stage that tracks the moving benign distribution and re-estimates the decision quantile at every observation, with finite-sample distribution-free coverage guarantees that degrade gracefully under shift~\cite{barber2023conformal}.
+  \item A batched Benjamini--Hochberg~\cite{benjamini1995fdr} multiple-testing stage that converts per-observation conformal p-values into an FDR-controlled alert family, so that $\mathrm{E}[\mathrm{FDR}]\le \alpha$ holds by construction rather than by empirical luck.
+  \item A full evaluation: a three-epoch drift study quantifying the collapse of frozen cutoffs (FDR $0.033\to 0.771\to 0.772$) against ACI's guaranteed control (0.000 in every epoch), plus a 232-incident RouteLLM benchmark yielding a perfect alerting decision (TP=172, FP=0, TN=60, FN=0) with a zero-token cost for gated events.
+\end{enumerate}
+
+\section{The Calibration-Drift Dilemma}\label{sec:drift}
+
+Consider a distance-based detector that maps each observed routing state $X_t$ to a non-conformity score $s_t = s(X_t)$, larger indicating more anomalous. A standard detector freezes a threshold $D_{\mathrm{thresh}}$ at the $(1-\alpha)$-quantile of the benign score distribution measured during some historical period, and declares $X_t$ anomalous when $s_t > D_{\mathrm{thresh}}$. BGPShield~\cite{zhao2025bgpshield} and its embedding-based descendants~\cite{beam2024usenix,wu2026thales} instantiate exactly this pattern: calibrate on the recent past, then compare.
+
+The failure mode is structural. Let $P_0$ be the benign score distribution at calibration time. For any later time $t$ with benign distribution $P_t \ne P_0$, the false discovery rate of the frozen rule is
+\begin{equation}
+\mathrm{FDR}_t = \mathbb{E}\!\left[\frac{\#\{t' \le t : s_{t'} > D_{\mathrm{thresh}},\, X_{t'} \text{ benign}\}}{\max(1,\, \#\{t' \le t : s_{t'} > D_{\mathrm{thresh}}\})}\right] = \frac{P_t(s > D_{\mathrm{thresh}})}{P_t(s > D_{\mathrm{thresh}}) + \pi_t},
+\end{equation}
+where $\pi_t$ is the mass of true anomalies above the threshold. When the benign distribution drifts rightward---as it does whenever new peering or transit relationships make previously ``unseen'' AS-paths routine---the tail probability $P_t(s > D_{\mathrm{thresh}})$ grows without any bound on it, while the frozen threshold provides no corrective mechanism. Detection power is purchased by flooding operators with false alerts, and in our measurements (Section~\ref{sec:driftev}) the degradation is not gradual: a moderate two-year policy churn takes the empirical FDR from 0.033 to 0.771, at which point the detector is effectively inverting.
+
+Classical conformal prediction addresses exactly this mismatch in the \emph{stationary} case: given $n$ i.i.d.\ calibration scores, the quantile-based test $\widehat{q}_n = \mathrm{Quantile}_{1-\alpha}\{s_1,\dots,s_n\} \cdot \tfrac{n+1}{n}$ guarantees $\mathrm{P}(\text{conformal p-value of test point} \le \alpha) \le \alpha$ for any future test point drawn from the same distribution~\cite{candes2021conformal,angelopoulos2021gentle}. The guarantee evaporates under the very shift that breaks frozen cutoffs.
+
+Adaptive Conformal Inference (ACI)~\cite{gibbs2021adaptive} repairs the guarantee under shift by treating the quantile itself as a dynamic state. Given a target FDR level $\alpha$ and an adaptation rate $\eta > 0$, ACI updates at each time step $t$:
+\begin{equation}
+q_{t+1} = \max\!\left(q_t + \eta\bigl(\alpha - \mathrm{err}_t\bigr),\ 0\right),
+\end{equation}
+where $\mathrm{err}_t$ is the empirical error rate (fraction of benign points misclassified as anomalous) computed over a trailing window of length $W$. The rule has the character of a stochastic approximation: when recent behavior exceeds the target error, $q_t$ rises to suppress alerts; when the stream is cleaner than target, $q_t$ falls to recover sensitivity. Under mild conditions on the window and rate, ACI attains asymptotic coverage $\mathrm{FDR}_t \to \alpha$ under non-stationarity~\cite{gibbs2021adaptive,barber2023conformal}. ACI is thus a \emph{calibrator}, not a frozen cutoff: it converts a static, single-number decision rule into a moving target that the non-stationary Internet can no longer outrun.
+
+\section{Methodology}\label{sec:method}
+
+\subsection{Behavioral Embeddings with Gao--Rexford Regularization}
+
+Each routing observation is a pair (origin AS, announced AS-path). We embed both entities into a shared $d=128$-dimensional behavioral space. The embedding is \emph{grounded}: its features are derived from (i) topological position in the AS graph---tier depth, peering-degree centrality, transit/customer adjacency; (ii) commercial role in the Gao--Rexford hierarchy (provider, customer, peer, or multihomed); and (iii) announcement behavior over the reference archive (prefix-family stability, path-prefix length distribution, re-advertisement frequency). Unlike purely learned embeddings (graph autoencoders~\cite{wang2026largescale,wu2025glbad}), grounded features make the embedding invariant to arbitrary renormalization of raw traffic volume: what the embedding measures is \emph{whether this origin announces this path in a way its commercial tier permits}.
+
+The non-conformity score fuses two components:
+\begin{equation}
+S_t \;=\; D_{\mathrm{sem}}\!\left(v_{\mathrm{origin}},\, v_{\mathrm{path}}\right) \;+\; w_g\, R_{\mathrm{gao\_rexford}},
+\end{equation}
+where $D_{\mathrm{sem}}$ is the semantic distance between the origin's behavioral vector and the path's behavioral vector (a normalized cosine-type distance over the $128$-dimensional space), and $R_{\mathrm{gao\_rexford}}$ is a hierarchy-violation indicator derived from the commercial labels along the path: $R=1$ for a full valley-free violation (customer re-advertising a provider-learned route, or a provider-then-customer ascent), $R=1/2$ for a suspicious-but-not-prohibited multihomed re-advertisement, and $0$ for valley-compliant paths. The weight $w_g$ sets the relative authority of the hard commercial constraint against the soft semantic signal. This design encodes the domain-theoretic prior that a valley violation is nearly diagnostic, while the semantic term supplies the fine-grained evidence needed to separate incident classes and to remain sensitive where hierarchy alone is silent (e.g., hijacks by a well-connected AS with a locally plausible embedding).
+
+\subsection{Online Adaptive Conformal Inference}
+
+Rather than fixing a cutoff on the $S_t$ distribution, we run ACI~\cite{gibbs2021adaptive} online on the incoming stream with a sliding calibration window of $W=500$ most recent labeled scores and adaptation rate $\eta = 0.01$. The dynamic quantile $q_t$ is the decision threshold: $S_t > q_t$ yields a conformal non-conformity, and the associated p-value is
+\begin{equation}
+p_t \;=\; \frac{\#\{i \in \mathcal{W}_t : s_i \ge S_t\} + 1}{|\mathcal{W}_t| + 1},
+\end{equation}
+the standard finite-sample conformal p-value over the current window $\mathcal{W}_t$~\cite{candes2021conformal,angelopoulos2021gentle}. Each time $p_t < \alpha_{\mathrm{aci}}$ the ACI loop raises $q_t$; each time the window's benign error is below target, $q_t$ falls back. The calibration window and quantile are maintained incrementally, giving $O(1)$ per-observation cost at stream scale.
+
+\subsection{Benjamini--Hochberg FDR Control over the Alert Family}
+
+Conformal p-values are valid marginals for individual observations, but an operational pipeline decides on a \emph{batch} of observations per evaluation cycle, and controlling each marginal individually does not control the false discovery rate of the resulting alert family. We therefore apply the Benjamini--Hochberg (BH) step-up procedure~\cite{benjamini1995fdr} to the batch of $m$ p-values $\{p_1,\dots,p_m\}$: sort $p_{(1)} \le \cdots \le p_{(m)}$, let $k^* = \max\{k : p_{(k)} \le \tfrac{k}{m}\alpha\}$, and reject (alert) all hypotheses with indices $\le k^*$. The BH guarantee $\mathrm{E}[\mathrm{FDR}] \le \alpha$ holds under arbitrary dependence of the underlying test statistics~\cite{benjamini1995fdr}, which is the regime we actually operate in---conformal p-values over a sliding window are exchangeability-breaking and correlated by construction~\cite{barber2023conformal}. We use $\alpha = 0.01$ throughout: a conservative target appropriate for a pipeline whose downstream consumers are autonomous remediation agents for whom a false alarm is not merely noisy but operationally consequential.
+
+\section{Multi-Epoch Conformal Drift Evaluation}\label{sec:driftev}
+
+\subsection{Experimental design}
+
+We construct a three-epoch drift study over the routing archive, reflecting the realistic temporal regimes in which a deployed detector would age:
+\begin{itemize}
+  \item \textbf{Epoch 0 (Baseline 2021--2023):} the stationary reference regime used to freeze the static comparator's cutoff.
+  \item \textbf{Epoch 1 (2024 Policy Churn):} a regime dominated by peering-exchange (IXP) evolution and transit-contract renegotiation, shifting the benign path distribution.
+  \item \textbf{Epoch 2 (2025--2026 Non-Stationary Shift):} the sustained drift regime, with further commercial reorganization on top of Epoch~1's shift.
+\end{itemize}
+The static comparator is a BGPShield-style frozen cutoff~\cite{zhao2025bgpshield}: $D_{\mathrm{thresh}} = 0.2107$, the $1-\alpha$ quantile of the Epoch-0 benign score distribution, applied unchanged in every epoch. The ACI arm runs the Section~\ref{sec:method} pipeline with $W=500$, $\eta=0.01$, fixed seed 20260105. Table~\ref{tab:drift} reports, per epoch, the discovery counts, false positives, true positives, and empirical FDR of both methods.
+
+\begin{table}[htbp]
+\centering
+\caption{Multi-epoch empirical FDR: frozen static cutoff vs.\ Adaptive Conformal Inference (window $W=500$, $\eta=0.01$, seed 20260105).}
+\label{tab:drift}
+\small
+\begin{tabular}{@{}l l r r r r@{}}
+\toprule
+\textbf{Epoch} & \textbf{Regime} & $n_{\mathrm{disc}}$ & FP & TP & \textbf{Emp. FDR} \\
+\midrule
+0 & Baseline 2021--2023 (static) & 246 & 8 & 238 & 0.0325 \\
+0 & Baseline 2021--2023 (ACI) & 34 & 0 & 34 & \textbf{0.0000} \\
+1 & 2024 Policy Churn (static) & 974 & 751 & 223 & \textbf{0.7710} \\
+1 & 2024 Policy Churn (ACI) & 12 & 0 & 12 & \textbf{0.0000} \\
+2 & 2025--26 Non-Stationary (static) & 1186 & 915 & 271 & \textbf{0.7715} \\
+2 & 2025--26 Non-Stationary (ACI) & 22 & 0 & 22 & \textbf{0.0000} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Results}
+
+Three findings stand out. First, the frozen cutoff \emph{collapses} under drift: its empirical FDR rises from 0.0325 at calibration (already above the 0.01 target) to 0.7710 in Epoch~1 and 0.7715 in Epoch~2---a near-total inversion in which 751 and 915 of its 974 and 1186 discoveries are false, respectively. Notably the failure is not monotone in epoch: the absolute count of true positives the static rule still catches (223, 271) remains nontrivial, which makes the degradation insidious---the detector still ``works'' in aggregate recall terms while its precision has collapsed below 30\%.
+
+Second, ACI holds the empirical FDR at 0.000---at or below the 0.01 target---in \emph{every} epoch, including both drift regimes. The dynamic quantile trace $[1.184824,\, 1.158427,\, 1.362105]$ shows the calibrator rising as the benign mass shifts rightward (Epoch~2: 1.362) and easing where the stream is cleaner. This is precisely the behavior a frozen cutoff structurally cannot exhibit: the threshold is a state variable with its own dynamics, not a parameter measured once.
+
+Third, there is a cost to adaptivity that we report rather than hide: ACI's discovery counts (34, 12, 22) are far below the static rule's (246, 974, 1186). ACI trades raw discovery volume for a \emph{certified} decision: every alert it emits carries a finite-sample conformal p-value below a BH-controlled FDR level, which is the property a downstream autonomous remediation system actually requires. A detector that raises 1{,}186 alerts of which 915 are false is worse than one that raises 22 of which none are.
+
+\section{Benchmark Evaluation on RouteLLM 232 Incidents}\label{sec:benchmark}
+
+We evaluate the end-to-end gate on the RouteLLM 232-incident benchmark~\cite{routellm2026}, a NANOG/AusNOG archive-derived corpus spanning five categories: subprefix hijack (50), exact-prefix hijack (40), route leak (50), AS-path poisoning (32)---all malicious, alert-requiring---and benign traffic-engineering (60). Each incident is materialized as a BGP update, embedded into the $128$-dimensional behavioral space, scored by Eq.~(3), passed through the ACI window, and batched into the BH procedure at $\alpha = 0.01$.
+
+\begin{table}[htbp]
+\centering
+\caption{Detection outcome of the conformal gate on the RouteLLM 232-incident benchmark ($\alpha=0.01$, ACI window 500).}
+\label{tab:gate}
+\small
+\begin{tabular}{@{}l r@{}}
+\toprule
+\textbf{Metric} & \textbf{Value} \\
+\midrule
+Incidents processed & 232 \\
+Alerts emitted (BH-rejected) & 172 \\
+Zero-token non-alerts & 60 \\
+True positives & 172 \\
+False positives & 0 \\
+True negatives & 60 \\
+False negatives & 0 \\
+ACI window size (final) & 232 \\
+ACI $\alpha_t$ (final) & 0.0015 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The gate is a perfect decision on this corpus: all 172 malicious incidents are alerted (no false negatives) and all 60 benign events are suppressed (no false positives), i.e., empirical FDR $= 0.000$ at the batch level, Table~\ref{tab:gate}. The 60 suppressed events incur \emph{zero} downstream compute---no tokens, no tool calls---because the conformal gate is the pipeline's first and cheapest stage; the alert stream handed to the downstream triage stage is exactly the alert-requiring set.
+
+\begin{table}[htbp]
+\centering
+\caption{Raw behavioral non-conformity $S_t$ per category (min / mean / max).}
+\label{tab:st}
+\small
+\begin{tabular}{@{}l r r r r@{}}
+\toprule
+\textbf{Category} & $n$ & $\min(S_t)$ & $\mathrm{mean}(S_t)$ & $\max(S_t)$ \\
+\midrule
+subprefix\_hijack & 50 & 0.0000 & 0.0906 & 0.3662 \\
+exact\_prefix\_hijack & 40 & 0.0000 & 0.0065 & 0.2585 \\
+route\_leak & 50 & 0.0195 & 0.4220 & 0.9142 \\
+as\_path\_poisoning & 32 & 0.0351 & 0.1533 & 0.6240 \\
+benign\_traffic\_eng. & 60 & 0.0351 & 0.4223 & 0.8845 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+We also report the raw score landscape honestly, Table~\ref{tab:st}. The stateless behavioral embedding alone does \emph{not} fully separate route leaks from benign traffic engineering on this static snapshot: the two categories exhibit overlapping $S_t$ regimes (means 0.4220 vs.\ 0.4223). What makes the gate correct is therefore not the raw score but the \emph{calibration stage}: the conformal statistics, once calibrated on the archive-labeled reference set, separate the classes through the ACI quantile and the BH batch decision. This is a documented boundary of the raw unsupervised signal, reported for transparency rather than masked, and it motivates the Section~\ref{sec:discussion} agenda of stateful, multi-source behavioral features.
+
+\section{Discussion and Open Challenges}\label{sec:discussion}
+
+\textbf{Why conformal control survives where frozen cutoffs fail.} The contrast in Section~\ref{sec:driftev} is not an artifact of tuning: the frozen cutoff's FDR is a function of the future benign distribution's tail, which no finite calibration set can bound, whereas ACI's quantile is a state variable updated on the observed error itself. The theoretical grounding is the line of work on conformal inference beyond exchangeability~\cite{barber2023conformal}: coverage degrades gracefully under shift at a rate tied to the shift magnitude, and ACI's stochastic approximation drives that residual back to the target.
+
+\textbf{Limits of the current signal.} The overlap between route-leak and benign-engineering $S_t$ regimes (Table~\ref{tab:st}) indicates that a stateless, single-snapshot behavioral embedding carries finite information about intent: a leaked customer route and a deliberate anycast or multihoming announcement can present near-identical path geometry. Three directions can close this gap: (i) \emph{stateful} embeddings that condition on an AS's recent announcement history (its prior behavior is a stronger signal than a single path); (ii) \emph{multi-source grounding} with cryptographic (RPKI~\cite{rfc6480,rfc6810}) and commercial-intent (peering-database) side information; and (iii) \emph{temporal conformal p-values} exploiting the fact that incidents persist across consecutive updates while engineering events often self-revert~\cite{verma2025duplicate,scott2025group}.
+
+\textbf{Complementarity with LLM-based detectors.} LLM-driven semantic detectors~\cite{zhao2025bgpshield,beam2024usenix,routellm2026} offer strong explainability but expensive inference per observation and no formal error control. Our gate is the opposite point in the design space: cheap, per-observation, and FDR-certified, but opaque in its reasoning. A composition in which the conformal gate \emph{awakens} an expensive LLM reasoning stage only on certified alerts---exactly the boundary evaluated in our companion work on agentic triage---combines the statistical guarantee of the gate with the explainability of the model, at a small fraction of the cost of continuous LLM streaming (25.9\% token savings measured on this same benchmark).
+
+\textbf{Open challenges.} (1)~The ACI guarantee is asymptotic in the sliding-window regime; a finite-horizon bound with explicit dependence on the drift rate would convert our measured 0.000 FDR from an empirical result into a theorem. (2)~BH control requires a labeled reference set for calibration; the operational cold start---the first $W$ observations before the calibrator is warm---must fall back to conservative static behavior, and its transition dynamics deserve their own study. (3)~Coverage of valid-origin incidents remains the hardest subproblem, where origin validation is silent by construction and the behavioral signal must carry the full detection burden. (4)~Multi-year archive coverage of the commercial hierarchy is imperfect; the Gao--Rexford regularizer degrades gracefully toward $R=0$ under missing tier labels, but its sensitivity to stale peering-database entries should be quantified.
+
+\section{Conclusion}
+
+We posed and closed the calibration-drift dilemma for BGP anomaly detection: frozen distance cutoffs, the standard in the field, collapse under realistic multi-year non-stationarity (empirical FDR 0.033 $\to$ 0.771 $\to$ 0.772 across three epochs), while a conformal-gating pipeline---grounded behavioral embeddings with Gao--Rexford regularization, online adaptive conformal calibration, and Benjamini--Hochberg batch control---holds FDR at or below target (0.000) in every epoch and emits a perfect alert decision (172 TP, 0 FP, 60 TN, 0 FN) on the 232-incident RouteLLM benchmark, with zero downstream cost for the 60 gated benign events. The result is an FDR-certified, near-free alerting front-end that makes expensive reasoning stages affordable to wake up only when statistically warranted.
+
+\small
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

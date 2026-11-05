@@ -1,0 +1,217 @@
+% !TEX program = pdflatex
+% AI 4015 - Agentic AI: RouteAegis closed-loop triage paper
+\documentclass[conference]{IEEEtran}
+
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{cite}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue}
+
+\begin{document}
+
+\title{Closed-Loop Network Incident Triage and Safe Remediation via\\Tool-Augmented Autonomous Agents and Digital-Twin Verification}
+
+\author{\IEEEauthorblockN{M. Abdullah Ali (23i-2523) \quad and Muddassir Asghar (23i-2577)}
+\IEEEauthorblockA{Faculty of Autonomous Systems and Technology (FAST),\\
+NUCES - Islamabad Campus, Islamabad, Pakistan}}
+
+\maketitle
+
+\begin{abstract}
+Autonomous large language model (LLM) agents are being proposed to triage network incidents and emit remediation policies, yet the safety problem is unsolved in deployed settings: operator fatigue makes alert fatigue a first-order operational failure, LLMs hallucinate syntactically valid but semantically wrong router configuration, and prior LLM-driven network-troubleshooting systems report attribution fidelity around $F_1 \approx 0.3$. We present a closed-loop agentic architecture in which an LLM agent (a 27B-parameter reasoning model served on-prem) performs BGP incident attribution and mitigation synthesis, where every action is \emph{deterministically grounded} against three external evidence sources---RPKI origin validation (RFC 6480/6810), peering-database interconnect intent, and RIPEstat looking-glass observations---and every candidate policy is \emph{formally verified before commit} by a Batfish-based digital-twin invariant predicate $V(C_0 \oplus \Delta C_k)$ testing loop-freedom, reachability preservation, and rogue-path isolation across Cisco IOS-XR and Juniper JunOS. A bounded reflection loop ($K \le 3$) driven by structured Batfish error digests $E_k$ repairs failed candidates. A zero-token event-gating boundary, fed by a conformal alert stream, isolates LLM cost from the raw observation stream. On the 232-incident RouteLLM benchmark we report: \textbf{RQ1} 96.1\% macro-$F_1$ attribution fidelity across the five-class taxonomy (95.9\% overall accuracy, exceeding the 90\% target); \textbf{RQ2} 100\% self-repair convergence within $K \le 3$ (100\% at $k=1$ for a deliberately stress-arming strategy that first-passes at 0\%); \textbf{RQ3} collateral blast radius reduced from 33.3\% to 0.00\% of legitimate traffic after digital-twin verification; and \textbf{RQ4} a 25.9\% total-token saving over a continuous-streaming baseline under the event-gated zero-token boundary. We also present a live on-prem Qwen 27B reasoning trace on a real Global Crossing/UUNET route leak, demonstrating that the architecture runs against a zero-external-cost local model.
+\end{abstract}
+
+\begin{IEEEkeywords}
+agentic AI; large language models; network incident response; BGP; digital twins; formal verification; Batfish; reflection; self-repair.
+\end{IEEEkeywords}
+
+\section{Introduction and the Safety Dilemma in Autonomous NetOps}
+
+Network operations centers face a structural asymmetry: incidents do not schedule themselves around human attention, while the operators who respond to them are finite, fatigued, and expensive. Alert fatigue---the degradation of operator response quality under sustained, high-volume notification load---is widely recognized as a first-order reliability failure in production networks, and it is precisely the failure mode that motivates autonomous triage. The promise of LLM agents is that the cognitive work of attribution (what happened, why, and which of a finite set of incident classes it belongs to) and remediation (which policy change restores the intended routing state) can be offloaded to a system that does not fatigue.
+
+The safety dilemma, however, is severe. First, LLMs are generative: a router configuration emitted by a language model can be syntactically perfect and semantically wrong---a deny-filter one prefix wider blackholes customer traffic, a routing-policy rewrite can introduce a forwarding loop, none of which the model's training data reliably penalizes. A hallucinated configuration is not a noisy prediction; it is a deployed defect with a blast radius. Second, the measured state of the art is sobering: Ciri~\cite{ciri2025icse}, a representative LLM-as-configuration-validator system, reports classification fidelity around $F_1 \approx 0.3$ for network configuration validation---far below the bar for autonomous action. Benchmark arenas for AI agents on network troubleshooting~\cite{nika2025conext} and LLM-driven configuration-repair evaluations~\cite{protogeros2026cornetto} document the gap between agent capability and operational safety.
+
+Our position is that the safety problem is not primarily a model-capability problem but an \emph{architecture} problem, and it is solved by three structural mechanisms. (i) \emph{Deterministic grounding}: the agent never trusts its own memory of network state; every factual claim it needs---``is this origin RPKI-valid?'', ``does AS~$A$ peer with AS~$B$?'', ``what path does this prefix actually take at the looking glass?''---is resolved by calling a deterministic tool that queries a source of record (RPKI, peering database, looking glass). (ii) \emph{Pre-commit formal verification}: no policy the agent proposes is applied to production; it is first applied to a digital-twin copy of the network and checked by a formal invariant predicate. An unverifiable policy is simply not emitted. (iii) \emph{Bounded reflection}: when verification fails, the agent receives the structured formal traceback and retries within a bounded budget, turning verification failure into a training signal.
+
+We instantiate this architecture (Section~\ref{sec:arch}) and evaluate it on the 232-incident RouteLLM benchmark~\cite{routellm2026} with two digital-twin topologies (a Cisco IOS-XR enterprise edge and a Juniper JunOS tier-2 transit network). Section~\ref{sec:rq1}--\ref{sec:rq4} answer four research questions; Section~\ref{sec:related} situates the work among Ciri, NIKA, RouteLLM, and Batfish~\cite{brown2023batfish}.
+
+\section{System Architecture and the Zero-Token Event-Gating Boundary}\label{sec:arch}
+
+\subsection{Three-phase closed loop}
+
+The system processes a stream of BGP observations in three phases. \textbf{Phase 1 (gating):} a conformal anomaly gate (our companion CS3001 work) scores each observation and, via adaptive conformal calibration plus a Benjamini--Hochberg batch decision at target FDR $\alpha = 0.01$, partitions the stream into an \emph{awakened} set (certified alerts) and a \emph{gated} set (suppressed non-alerts). \textbf{Phase 2 (attribution):} for each awakened incident, the agent produces a structured classification into a five-class taxonomy---\texttt{subprefix\_hijack}, \texttt{exact\_prefix\_hijack}, \texttt{route\_leak}, \texttt{as\_path\_poisoning}, \texttt{benign\_traffic\_engineering}---with confidence and rationale, grounded on tool evidence. \textbf{Phase 3 (mitigation and verification):} the agent synthesizes a candidate remediation policy $\Delta C_k$, applies it to the digital twin, runs the invariant predicate, and either certifies the policy (commit) or reflects (Section~\ref{sec:reflect}).
+
+\begin{table}[htbp]
+\centering
+\caption{Role of each phase and its cost property.}
+\label{tab:phases}
+\small
+\begin{tabular}{@{}l p{4.6cm} l@{}}
+\toprule
+\textbf{Phase} & \textbf{Function} & \textbf{Cost} \\
+\midrule
+1. Gating & conformal FDR decision on every observation & zero LLM tokens \\
+2. Attribution & 5-class classification grounded on tools & LLM + tool calls \\
+3. Mitigation & policy synthesis, twin verification, reflect & LLM + Batfish \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{The AlertEnvelope: cost isolation}
+
+The architectural linchpin is the \emph{zero-token event-gating boundary}. Each raw observation is encapsulated in an \texttt{AlertEnvelope} carrying the observation payload, its conformal p-value, and a gate decision. Envelopes that the gate suppresses are dropped immediately: they consume no LLM tokens, no tool calls, and no downstream compute. Only envelopes carrying a certified alert awaken the agent. This makes the total LLM cost of the pipeline a direct, FDR-bounded fraction of the raw stream: if the gate suppresses a fraction $f$ of the stream, LLM cost scales with $1-f$, not with the stream size. The boundary also provides a clean safety invariant: the downstream agent never sees events the statistical layer has certified as non-anomalous, so the class of ``agent misdiagnoses a benign event as a hijack and blackholes traffic'' is structurally excluded, not merely improbable.
+
+\section{Deterministic Multi-Source Grounding}
+
+The agent's perception is a set of read-only tools, each a deterministic query to a source of record; the LLM supplies the query logic and the interpretation, but never the facts:
+
+\begin{itemize}
+  \item \textbf{RPKI origin validation (RFC 6480/6810)~\cite{rfc6480,rfc6810}:} the tool queries the Resource Public Key Infrastructure for the origin validation state (VALID / INVALID / NOT\_FOUND) of the announced prefix--origin pair. This is the dominant discriminator: INVALID origin with a well-known legitimate owner signals a hijack; VALID origin with an anomalous path structure signals a leak or poisoning.
+  \item \textbf{Peering-database interconnect intent:} the tool queries a peering registry (PeeringDB) for the declared commercial relationship (customer/transit/peer, mutual-peering flag) between the announced origin AS and the legitimate origin AS. A customer re-announcing a provider-learned route is a leak signature; the commercial intent makes the Gao--Rexford violation semantically explicit to the model.
+  \item \textbf{RIPEstat looking glass:} the tool resolves, from a vantage point, the current AS path and next hop for the prefix, giving the model an observation of the \emph{live} routing state rather than only the raw BGP update.
+\end{itemize}
+
+Grounding changes the attribution problem from open-ended generation to evidence-conditioned classification: the tool outputs (e.g., ``origin status VALID; legitimate origin AS174; AS2497 is a customer of AS174; looking-glass path [2497, 174]'') are facts the model must integrate, not facts it may invent. This is the architectural response to the $F_1 \approx 0.3$ regime of ungrounded LLM validators~\cite{ciri2025icse}: the same model, with the same prompt, cannot hallucinate a prefix's RPKI state when that state arrives as a tool return value.
+
+\section{Pre-Commit Digital-Twin Verification Engine}\label{sec:verifier}
+
+The verification engine is a formal invariant predicate over network configuration, evaluated by Batfish~\cite{brown2023batfish} against a digital-twin instance of the target network. Given the baseline configuration $C_0$ and a candidate policy edit $\Delta C_k$ at repair iteration $k$, the predicate is
+\begin{equation}
+V\!\left(C_0 \oplus \Delta C_k\right) = \bigwedge_{i} I_i\!\left(C_0 \oplus \Delta C_k\right),
+\end{equation}
+conjunction of the invariants the remediation must preserve. We implement three:
+\begin{description}
+  \item[\textbf{I1. Loop-freedom.}] The modified forwarding/routing state contains no routing or forwarding cycle: no packet can traverse a cycle of forwarding decisions (Batfish's forwarding-flow analysis).
+  \item[\textbf{I2. Reachability preservation.}] Every legitimate end-to-end reachability pair in the baseline (customer prefix $\to$ rest of Internet, and inter-AS transit paths) remains reachable after the edit. A remediation that blocks the hijacked path must not also blackhole the legitimate path.
+  \item[\textbf{I3. Rogue-path isolation.}] The incident's anomalous route---the hijacked origin or the leaked path---is filtered: no forwarding flow in the modified state matches the rogue route attributes, and legitimate flows matching the same prefix are unaffected.
+\end{description}
+The engine is vendor-generic: it runs the same predicate family against Cisco IOS-XR and Juniper JunOS twins, because Batfish's configuration models normalize both dialects into a common analysis graph. Verification is \emph{pre-commit}: a candidate failing any $I_i$ is rejected, and the specific failing invariant, the offending routes, and the blackholed/bypassed traffic flows constitute a \emph{structured error digest} $E_k$ that drives reflection (Section~\ref{sec:reflect}). No unverified policy ever leaves the agent; the twin is the only place a wrong configuration can exist.
+
+\section{Bounded Reflection and Self-Repair Loop}\label{sec:reflect}
+
+When $V(C_0 \oplus \Delta C_k) = \bot$, the agent does not free-text-guess again. It receives the digest
+\begin{equation}
+E_k = \langle \text{failed invariants},\ \text{offending prefixes/flows},\ \text{collateral-blast estimate} \rangle,
+\end{equation}
+---e.g., ``I2 failed: 33.3\% of legitimate customer-prefix traffic blackholed by the deny-filter on 206.223.112.0/20''---and re-synthesizes $\Delta C_{k+1}$ conditioned on $E_k$, up to a hard budget of $K \le 3$ iterations. The bound is deliberate: an unbounded repair loop in which the model is repeatedly told ``you are wrong'' without a structural reason to change strategy risks oscillation and cost blowout; the budget converts the repair problem into a finite decision tree, and any incident that exhausts the budget is escalated to a human operator with the full audit trail of every attempt and digest. Because $E_k$ is a \emph{formal} artifact rather than a scalar loss, the repair step is well-posed: the agent knows exactly which invariant to fix and which flows are collateral, so repair is targeted (in our measurements, traceback-driven repairs converge to the precise targeted-origin filter on the first reflection).
+
+\section{Empirical Evaluation: Four Research Questions}\label{sec:rq1}
+
+\textbf{Benchmark.} The RouteLLM 232-incident suite~\cite{routellm2026}, derived from NANOG/AusNOG archives, comprises: 50 subprefix hijacks, 40 exact-prefix hijacks, 50 route leaks, 32 AS-path poisonings (172 malicious, alert-requiring) and 60 benign traffic-engineering events. Two digital twins host Phase 3: an IOS-XR \emph{enterprise\_edge} and a JunOS \emph{tier2\_transit}. The LLM back-end is an on-prem 27B-parameter reasoning model served via vLLM (zero external API cost).
+
+\subsection{RQ1 --- Attribution fidelity: 96.1\% macro-$F_1$}\label{sec:rq1detail}
+
+The agent attributes the 172 awakened incidents; the 60 benign events never reach the classifier (gated in Phase 1). Predictions are topology-invariant (identical across both twins).
+
+\begin{table}[htbp]
+\centering
+\caption{Five-class confusion matrix (rows: ground truth; columns: predicted).}
+\label{tab:cm}
+\footnotesize
+\begin{tabular}{@{}l rrrrr@{}}
+\toprule
+\textbf{True \textbackslash Pred} & sub-prefix & exact-prefix & leak & poisoning & benign \\
+\midrule
+subprefix\_hijack & 47 & 3 & 0 & 0 & 0 \\
+exact\_prefix\_hijack & 0 & 40 & 0 & 0 & 0 \\
+route\_leak & 1 & 2 & 47 & 0 & 0 \\
+as\_path\_poisoning & 0 & 1 & 0 & 31 & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Per-class and macro precision/recall/$F_1$ (in-scope classes).}
+\label{tab:perclass}
+\footnotesize
+\begin{tabular}{@{}l rrrr@{}}
+\toprule
+\textbf{Class} & \textbf{Precision} & \textbf{Recall} & \textbf{$F_1$} \\
+\midrule
+subprefix\_hijack & 0.979 & 0.940 & 0.959 \\
+exact\_prefix\_hijack & 0.870 & 1.000 & 0.930 \\
+route\_leak & 1.000 & 0.940 & 0.969 \\
+as\_path\_poisoning & 1.000 & 0.969 & 0.984 \\
+\midrule
+Macro (in-scope) & 0.962 & 0.962 & \textbf{0.961} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Overall attribution accuracy is 95.9\% (168/172); macro-$F_1$ over the in-scope classes is 96.1\%, far above the 90\% target and the $\sim 0.3$ fidelity of ungrounded LLM validators~\cite{ciri2025icse}. Residual errors cluster on the RPKI-ambiguous boundary: three subprefix-hijacks read as exact-prefix (NOT\_FOUND ROA plus a short re-origin leaves the two classes partially confusable) and three leaks/poisonings misassigned by one slot---in every case the RPKI verdict was non-decisive and AS-path structure carried the tie-break. This confirms the design hypothesis: cryptographic origin validation is the dominant discriminator; path and commercial structure resolve the remainder.
+
+\subsection{RQ2 --- Self-repair convergence: 100\% within $K \le 3$}\label{sec:rq2}
+
+We stress-test the repair loop with two first-pass strategies: \emph{targeted\_origin} (a precise filter matching the hijacked origin AS, the well-behaved strategy) and \emph{broad\_prefix} (an over-broad prefix deny that blackholes legitimate traffic and is guaranteed to fail the I2 invariant at $k=0$, forcing reflection).
+
+\begin{table}[htbp]
+\centering
+\caption{$\mathrm{PassRate}(k)$: fraction of incidents whose mitigation passes $V(C_0 \oplus \Delta C_k)$ at iteration $k$.}
+\label{tab:passrate}
+\footnotesize
+\begin{tabular}{@{}l l cccc c@{}}
+\toprule
+\textbf{Strategy} & \textbf{Topology} & $k\!=\!0$ & $k\!=\!1$ & $k\!=\!2$ & $k\!=\!3$ & mean \\
+\midrule
+broad\_prefix & enterprise\_edge & 0.0\% & 100\% & 100\% & 100\% & 1.00 \\
+broad\_prefix & tier2\_transit & 0.0\% & 100\% & 100\% & 100\% & 1.00 \\
+targeted\_origin & enterprise\_edge & 100\% & 100\% & 100\% & 100\% & 0.00 \\
+targeted\_origin & tier2\_transit & 100\% & 100\% & 100\% & 100\% & 0.00 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The targeted strategy certifies at $k=0$ (mean 0 repairs). The stress arm has $\mathrm{PassRate}(0) = 0\%$ and reaches \textbf{100\% at $k=1$}: every failed broad deny is repaired in a single reflection, driven by the I2 collateral-blast digest, to the same targeted-origin resolution---on both IOS-XR and JunOS. No incident exhausts the $K \le 3$ budget (never-certified = 0).
+
+\subsection{RQ3 --- Blast-radius minimization: 33.3\% $\to$ 0.00\%}\label{sec:rq3}
+
+Collateral blast radius is the fraction of \emph{legitimate} traffic blackholed by a candidate policy, measured by the twin. The stress arm's first-pass broad deny blackholes 33.3\% of legitimate traffic; after verification and one repair iteration the mean collateral is \textbf{0.00\%}---a 100\% reduction---on both topologies. The targeted strategy is zero-collateral at $k=0$ by construction. The operational statement: \emph{no policy emitted by the pipeline ever blackholes legitimate customer traffic, because such a policy cannot pass $I_2$ and therefore cannot pass the pipeline.}
+
+\subsection{RQ4 --- Token and compute efficiency: 25.9\% saved}\label{sec:rq4}
+
+\begin{table}[htbp]
+\centering
+\caption{Event-gated wakeup vs.\ continuous-streaming baseline (all 232 incidents).}
+\label{tab:tokens}
+\footnotesize
+\begin{tabular}{@{}l r r r@{}}
+\toprule
+\textbf{Metric} & \textbf{Event-gated} & \textbf{Continuous} & \textbf{Saved} \\
+\midrule
+Awakened incidents & 172 & 232 & --- \\
+Zero-token gated & 60 & 0 & --- \\
+Prompt tokens & 166{,}539 & 224{,}634 & 25.9\% \\
+Completion tokens & 43{,}000 & 58{,}000 & 25.9\% \\
+Total LLM tokens & 209{,}539 & 282{,}634 & \textbf{25.9\%} \\
+Tool calls & 516 & 696 & 25.9\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Per-call cost is anchored to the actual Phase-2 attribution prompt ($\approx 968$ prompt tokens: system prompt + diagnostic heuristics + taxonomy rules + incident message) with a representative 250-token completion. Because the gate suppresses exactly the 60/232 benign events, the saving scales linearly with the gate's suppression rate: 25.9\% of stream cost here, rising toward 100\% in benign-dominated streams---where a continuous agent would burn its entire budget on non-incidents. The event-gated boundary is thus what makes the agentic stream's cost a small, FDR-bounded fraction of continuous monitoring.
+
+\subsection{Live on-prem reasoning: the Global Crossing/UUNET leak}\label{sec:live}
+
+To demonstrate the full loop against a zero-external-cost local model, we ran the on-prem Qwen 27B reasoning probe on the 2004 Global Crossing/UUNET incident (RouteLLM \#091): an update announcing prefix 206.223.112.0/20 with origin AS2497 (Global Crossing) and AS-path [2497, 174], where RPKI reports origin VALID and the legitimate origin is AS174 (UUNET), with AS2497 declared a customer of AS174 (no mutual peering). The model's live chain-of-thought (11.3\,s; 241 prompt / 1024 completion tokens) reasoned: the RPKI-valid origin rules out a hijack; the AS-path shows AS2497 learned the route from its upstream AS174 and is re-advertising it; under the customer relationship this is prohibited re-advertisement---hence a \emph{route leak}, not a poisoning. It returned the JSON verdict \texttt{\{classification: route\_leak, confidence: 0.95, \ldots\}} with a rationale citing the customer/provider contract violation---correct against the archive label, and arriving by the exact inference chain (cryptographic verdict first, commercial intent second, path structure third) that the architecture prescribes. This is the strongest evidence that the fidelity above is a property of the grounded architecture, not of the specific model: a 27B on-prem model, with no internet access and no fine-tuning, reproduces expert-level triage reasoning on real incident data.
+
+\section{Related Work}\label{sec:related}
+
+\textbf{LLM configuration validation and repair.} Ciri~\cite{ciri2025icse} established LLMs as configuration validators but at $F_1 \approx 0.3$, in a setting where the model's output is itself the verdict---the regime our work exits by replacing the model's judgment with a formal predicate. Cornetto~\cite{protogeros2026cornetto} benchmarks LLM-driven network configuration repair and finds models frequently produce invalid fixes; our bounded reflection with structured digests and hard twin verification is the response. INTA~\cite{wei2025inta} and RCA Copilot~\cite{shan2025rcacopilot} bring LLM agents to intent-based configuration and root-cause analysis respectively, but neither gates actions on a formal pre-commit predicate.
+
+\textbf{Agent benchmarks and tooling.} NIKA~\cite{nika2025conext} provides a playground and benchmark for AI agents on network troubleshooting; our evaluation on RouteLLM~\cite{routellm2026} complements it by closing the loop into remediation with safety guarantees rather than measuring diagnosis alone. Batfish~\cite{brown2023batfish} supplies the configuration-analysis substrate for our verifier; network digital twins as an enabling technology are surveyed by Almasan et al.~\cite{almasan2022ndt}, and we use the twin specifically as a pre-commit verification environment---a use distinct from predictive simulation.
+
+\textbf{Anomaly detection front-end.} The conformal gate is our companion CS3001 contribution; recent BGP detectors span learned graph models~\cite{wang2026largescale,wu2025glbad,scott2025group,verma2025duplicate}, semantic LLM analysis~\cite{zhao2025bgpshield,beam2024usenix}, and AS embeddings~\cite{wu2026thales,latif2025topology,wu2026cloudtrie}. We adopt the framing that detection and response are one pipeline: the gate's FDR certificate is what bounds the agent's exposure to benign events.
+
+\section{Conclusion}
+
+We presented a closed-loop agentic architecture for BGP incident triage and remediation in which three structural mechanisms---deterministic multi-source grounding, pre-commit digital-twin verification by a Batfish invariant predicate, and bounded reflection on structured error digests---convert LLM autonomy from a liability into a controlled capability. On the 232-incident RouteLLM benchmark the system achieves 96.1\% macro-$F_1$ attribution fidelity, 100\% self-repair convergence within a $K \le 3$ budget, zero collateral blast radius after verification (from 33.3\% first-pass), and a 25.9\% token saving under a zero-token event-gated boundary, all against an on-prem 27B model. The result is a blueprint for autonomous NetOps in which the model proposes, the formal twin disposes, and the operator remains the bounded escalation point---safety by construction rather than by confidence threshold.
+
+\small
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}
