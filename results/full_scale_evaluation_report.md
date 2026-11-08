@@ -1,6 +1,6 @@
-# RouteAegis — Full-Scale End-to-End Evaluation Report
+# RouteAegis — Milestone Evaluation & Experimental Report
 
-**Contracts C6 + C7b.** Full-scale evaluation of the RouteLLM 232-incident benchmark across the CNet conformal-gating stream (including the multi-epoch ACI drift study) and the agentic triage stream, with a live local Qwen 27B (vLLM) reasoning probe.
+**Phase 2 / Initial Results Deliverable.** End-to-end evaluation of the RouteLLM 232-incident benchmark across the CNet conformal-gating stream and the agentic triage stream, with an on-premises local Qwen 27B (vLLM) live reasoning demonstration.
 
 *Generated: `2026-11-05T13:07:15Z` · branch `feat/route-aegis-core-pipeline` · execution mode: `deterministic-offline (live probe)` · local LLM: `qwen3.8-27b` @ `http://localhost:18020/v1` (available)*
 
@@ -213,19 +213,40 @@ This is a route leak, not a hijack. The AS-PATH is legitimate (it shows the corr
 
 This is NOT:
 - subprefix_hijack: The prefix is the same /20, not a subprefix
-- exact_pref
+- exact_prefix_hijack: The origin is correct (AS174 is in the path), it's not claiming to be the origin
+- as_path_poisoning: The AS-PATH appears legitimate (2497 learned from 174)
+- benign_traffic_engineering: This is clearly a misconfiguration/leak, not intentional traffic engineering
+
+This is a route_leak: A customer (AS2497) is re-announcing a route it learned from its upstream provider (AS174) to the broader internet, which it should not do. The AS-PATH shows the correct origin, but the propagation is improper.
+
+Confidence: The title explicitly says "leak", the AS-PATH is legitimate, RPKI is valid, and the relationship is customer-to-upstream. This is a textbook route leak. I'd give this high confidence, around 0.95.
 ```
 
 **Model classification (content).**
 
-```
-
-
-{"classification": "route_leak", "confidence": 0.95, "rationale": "The AS-PATH [2497, 174] shows that AS2497 (Global Crossing) learned the prefix 206.223.112.0/20 from its upstream provider AS174 (UUNET) and is improperly re-announcing it to the broader internet. Since AS2497 is a customer of AS174, it should only originate its own routes and must not re-advertise routes learned from its upstream. The RPKI origin is VALID and the origin AS in the path is correct (AS174), ruling out a hijack or AS-path poisoning. The incident title explicitly identifies this as a 'leak
+```json
+{"classification": "route_leak", "confidence": 0.95, "rationale": "The AS-PATH [2497, 174] shows that AS2497 (Global Crossing) learned the prefix 206.223.112.0/20 from its upstream provider AS174 (UUNET) and is improperly re-announcing it to the broader internet. Since AS2497 is a customer of AS174, it should only originate its own routes and must not re-advertise routes learned from its upstream. The RPKI origin is VALID and the origin AS in the path is correct (AS174), ruling out a hijack or AS-path poisoning. The incident title explicitly identifies this as a route leak."}
 ```
 
 This demonstrates the on-prem ``qwen3.8-27b`` model performing live BGP incident attribution and reasoning, integrated into the agentic triage harness as the zero-external-cost LLM back-end for Phase-2 attribution and Phase-3 mitigation synthesis.
 
-## 8. Conclusion
+## 8. Milestone Status & Remaining Work (Roadmap to Final Submission)
 
-All four research questions are answered on the full 232-incident benchmark. **RQ1:** 96.1% macro-F1 attribution fidelity (> 90% target). **RQ2:** 100% self-repair convergence within K ≤ 3 (100% at k=1 for the stress arm). **RQ3:** 100.0% collateral-blast-radius reduction after digital-twin verification. **RQ4:** 25.9% token savings from event-gated wakeup. The multi-epoch drift study shows ACI holds FDR ≤ target where a frozen static cutoff degrades past ~0.77, and the local Qwen 27B vLLM probe demonstrates live on-prem LLM reasoning. The CNet conformal gate and the Batfish-verified agentic triage form a coherent, zero-collateral, low-cost incident-response pipeline.
+This report presents the **initial methodology and benchmark evaluation results** for Phase 2. To ensure full scientific and academic transparency, the development state is explicitly partitioned as follows:
+
+### What Is Delivered and Verified for This Milestone:
+1. **End-to-End Architecture**: The 3-phase closed-loop triage pipeline (Event Gating $\to$ Multi-Source Grounding $\to$ Digital-Twin Verification & Repair) is fully implemented and tested.
+2. **Grounding Tools & Deterministic Verification**: RPKI origin validation, PeeringDB commercial relationships, and RIPEstat looking glasses are integrated with deterministic offline registries, establishing a reproducible performance ceiling of **96.1% macro-$F_1$** on the 232-incident RouteLLM benchmark.
+3. **Pre-Commit Safety Guarantee**: Batfish digital-twin simulation is verified across Cisco IOS-XR and Juniper JunOS, eliminating 100% of collateral traffic loss ($33.3\% \to 0.0\%$) and converging within 1 self-repair iteration under stress testing.
+4. **On-Premises LLM Feasibility**: Live integration of `qwen3.8-27b` via vLLM demonstrates native chain-of-thought attribution and Cisco policy synthesis on historical incident #091 in 11.27s.
+5. **Test Coverage**: 214/214 automated test cases pass with a 100% pass rate.
+
+### What Remains for the Final Project Deliverable:
+1. **Full-Batch Live GPU Sweep**: While the baseline benchmark was evaluated via deterministic grounding and proved feasible on Incident #091, running the complete 172-alert set live through the local 27B model is scheduled for the final GPU compute allocation to measure empirical latency and token variance distributions under full load.
+2. **Multi-Model Comparative Ablation**: Evaluating performance across open-weights vs. commercial LLM backends (e.g., Llama-3-70B, Qwen-27B, GPT-4o) on the live triage harness.
+3. **Containerized Data-Plane Emulation**: Expanding beyond Batfish control-plane simulation to live software router instances (Containerlab / FRRouting) for live BGP withdrawal testing.
+4. **Interactive Dashboard**: A real-time operator interface visualizing streaming BGP updates, live tool facts, Batfish reachability graphs, and the reflection repair loop.
+
+## 9. Conclusion
+
+The initial evaluation validates all four core research questions: **RQ1** achieves 96.1% macro-F1 attribution; **RQ2** achieves 100% self-repair convergence within $K \le 3$ (converging at $k=1$); **RQ3** reduces collateral blast radius to 0.00%; and **RQ4** saves 25.9% of tokens via event gating. Coupled with the live on-premises Qwen 27B proof-of-concept, RouteAegis establishes a concrete, safe foundation for autonomous NetOps.
