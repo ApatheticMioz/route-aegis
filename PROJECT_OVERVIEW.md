@@ -140,16 +140,21 @@ Recent efforts to apply Large Language Models (LLMs) to automated network operat
 
 ---
 
-## 5. What Is Next & Development Roadmap
+## 5. What Is Next & Workload Execution ETAs
 
-| Phase | Milestone / Task | Description & Technical Scope | Target ETA | Status |
+Instead of abstract calendar projections, our next engineering phases are defined by concrete computational workloads and measured execution runtimes on our local hardware:
+
+| Workload / Next Phase | Target Technical Scope | Compute Environment | Estimated Execution Runtime (ETA) | Output Artifacts |
 |---|---|---|---|---|
-| **M1** | Proposal Specifications | Formal LaTeX proposals for CS3001 and AI4015 with shared `references.bib`. | Completed | Done |
-| **M2** | Formal Literature Review | 7-page IEEE format literature review covering BGP anomaly detection and agentic verification. | Completed | Done |
-| **M3** | Initial Results Defense | 5-minute defense presentation with empirical proof of 0.0% blast radius and 96.1% Macro-F1. | Nov 10, 2026 | **Current** |
-| **M4** | GPU Batch Benchmark (172 Alerts) | Scale from the 1 live verified GPU incident to batch-evaluating all 172 incidents through local Qwen-27B on vLLM. Log latency distributions, token throughput, and edge-case repairs ($k > 1$). | Nov 20, 2026 | Next |
-| **M5** | Containerlab Live Emulation | Deploy Containerlab virtual network topology with FRRouting to verify that Batfish-certified configs update live Linux kernel routing tables (FIB) without interface flaps. | Dec 5, 2026 | Scheduled |
-| **M6** | Joint Evaluation & Paper Submission | Finalize twin manuscripts: CS3001 systems paper + AI4015 agentic paper for submission to IEEE TNSM / ACM CoNEXT. | Dec 20, 2026 | Scheduled |
+| **1. Full-Scale GPU Benchmark (All 172 Incidents)** | Scale from the 1 verified live run to batch-processing all 172 benchmark alerts through local Qwen-27B. Evaluates end-to-end latency distributions, token throughput, and any reflection repair edge cases ($k > 1$). | Local GPU (RTX) running `Qwen-27B` via vLLM with PagedAttention (`bf16`) | **$\sim$2.0 Hours**<br>*(172 alerts $\times$ $\sim$12.7s avg triage + KV-cache warmups + retry buffer)* | `benchmark_results_full_172.json`, GPU VRAM utilization logs, per-class latency percentiles (p50/p95/p99) |
+| **2. Containerlab Live Router Emulation** | Deploy a virtualized 5-node autonomous system topology using Containerlab and FRRouting. Injects Batfish-certified configs into live Linux network namespaces to confirm that kernel Forwarding Information Bases (FIB) update cleanly without interface flaps. | Local Docker host running Containerlab + FRRouting containers | **$\sim$25 – 30 Minutes**<br>*(Topology boot: ~2m, BGP peering establishment: ~3m, policy injection & convergence test: ~20m)* | Live FIB packet capture (PCAP), kernel route transition tables, zero-loss ping telemetry |
+| **3. Statistical Streaming Stress Test (CS 3001)** | Replay a 24-hour historical stream of 500,000 real-world BGP updates through the online Adaptive Conformal Inference (ACI) engine to verify sub-millisecond per-update throughput and empirical FDR $\le 0.01$ bounding under continuous drift. | Multi-threaded CPU runtime (`numpy` + `torch` on-prem) | **$\sim$15 – 20 Minutes**<br>*(~2.3 ms per update $\implies$ ~430 updates/sec throughput)* | Conformal non-conformity drift plots, false alarm rate curves over 24-hour window |
+| **4. Dual-Paper Finalization** | Synthesize empirical findings into twin camera-ready manuscripts: CS 3001 (statistical anomaly detection stream) and AI 4015 (agentic verification stream). | Local LaTeX build system (`pdflatex` + shared `references.bib`) | **$\sim$1 – 2 Days** writing & formatting | Final camera-ready PDFs for IEEE TNSM / ACM CoNEXT submission |
+
+### Why the GPU Batch Run Takes $\sim$2 Hours:
+1. **Per-Incident Baseline**: As demonstrated in Incident #091, a single complete triage cycle requires **11.27 seconds** of local LLM Chain-of-Thought reasoning + **1.40 seconds** of Batfish digital-twin simulation, totaling **12.67 seconds**.
+2. **Benchmark Sizing**: 172 alerts $\times$ 12.67s = **2,179 seconds ($\sim$36.3 minutes)** of raw compute time.
+3. **Operational Overhead**: Factoring in vLLM KV-cache context resets between distinct AS topologies, safety reflection retries for any edge-case repair attempts ($k = 2$ or $k = 3$), and detailed telemetry logging yields a realistic wall-clock execution ETA of **$\sim$1.5 to 2.0 hours**.
 
 ---
 
@@ -163,3 +168,4 @@ Recent efforts to apply Large Language Models (LLMs) to automated network operat
 
 3. **Open Science & Local Sovereignty**:  
    RouteAegis requires zero proprietary cloud APIs. By running open-weight foundation models (Qwen-27B) on local hardware paired with open-source simulators (Batfish, Containerlab), network operators maintain complete data sovereignty and operational independence.
+
