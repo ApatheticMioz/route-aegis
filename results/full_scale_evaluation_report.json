@@ -21,7 +21,7 @@
       "model": "qwen3.8-27b",
       "available": true
     },
-    "generated_at": "2026-11-05T13:07:15Z"
+    "generated_at": "2026-11-10T21:37:53Z"
   },
   "cnet_pipeline": {
     "n_incidents": 232,
@@ -31,27 +31,27 @@
     "raw_score_separation": {
       "subprefix_hijack": {
         "n": 50,
-        "min": 0.0,
-        "mean": 0.0906,
-        "max": 0.3662
+        "min": 0.432,
+        "mean": 0.6346,
+        "max": 0.9662
       },
       "exact_prefix_hijack": {
         "n": 40,
-        "min": 0.0,
-        "mean": 0.0065,
-        "max": 0.2585
+        "min": 0.376,
+        "mean": 0.5169,
+        "max": 0.8585
       },
       "route_leak": {
         "n": 50,
-        "min": 0.0195,
-        "mean": 0.422,
-        "max": 0.9142
+        "min": 0.4515,
+        "mean": 0.9089,
+        "max": 1.5142
       },
       "as_path_poisoning": {
         "n": 32,
-        "min": 0.0351,
-        "mean": 0.1533,
-        "max": 0.624
+        "min": 0.0612,
+        "mean": 0.5458,
+        "max": 0.8585
       },
       "benign_traffic_engineering": {
         "n": 60,
@@ -61,7 +61,7 @@
       }
     },
     "aci_window_size": 232,
-    "aci_alpha_final": 0.0015,
+    "aci_alpha_final": 0.0104,
     "detection": {
       "true_positives": 172,
       "false_positives": 0,
@@ -364,7 +364,7 @@
       "groq": {
         "provider": "groq",
         "model": "openai/gpt-oss-20b",
-        "latency_s": 0.658,
+        "latency_s": 0.607,
         "text": "OK",
         "prompt_tokens": 78,
         "completion_tokens": 32
@@ -374,7 +374,7 @@
     "chosen": {
       "provider": "groq",
       "model": "openai/gpt-oss-20b",
-      "latency_s": 0.658,
+      "latency_s": 0.607,
       "text": "OK",
       "prompt_tokens": 78,
       "completion_tokens": 32
@@ -384,12 +384,12 @@
     "base_url": "http://localhost:18020/v1",
     "model": "qwen3.8-27b",
     "success": true,
-    "latency_s": 11.271,
+    "latency_s": 8.69,
     "prompt": "BGP incident routellm-091: update announcing prefix 206.223.112.0/20 with announced origin AS2497 and AS-PATH [2497, 174] was collected by rrc10. RPKI origin status is VALID; the legitimate origin is AS174. Peering context: announced AS2497 has relationship 'customer' to the legitimate origin AS174 (mutual peering: False). Title: Global Crossing leak of UUNET customer route (Jul 2004)\n\nClassify this BGP incident as one of [subprefix_hijack, exact_prefix_hijack, route_leak, as_path_poisoning, benign_traffic_engineering], give a confidence in [0,1], and a one-paragraph rationale. Return ONLY JSON: {\"classification\": ..., \"confidence\": ..., \"rationale\": ...}.",
-    "content": "{\"classification\": \"route_leak\", \"confidence\": 0.95, \"rationale\": \"The AS-PATH [2497, 174] shows that AS2497 (Global Crossing) learned the prefix 206.223.112.0/20 from its upstream provider AS174 (UUNET) and is improperly re-announcing it to the broader internet. Since AS2497 is a customer of AS174, it should only originate its own routes and must not re-advertise routes learned from its upstream. The RPKI origin is VALID and the origin AS in the path is correct (AS174), ruling out a hijack or AS-path poisoning. The incident title explicitly identifies this as a route leak.\"}",
-    "reasoning": "Let me analyze this BGP incident carefully.\n\nKey facts:\n- Prefix: 206.223.112.0/20\n- Announced origin: AS2497 (Global Crossing)\n- AS-PATH: [2497, 174]\n- RPKI origin status: VALID\n- Legitimate origin: AS174 (UUNET)\n- Peering context: AS2497 has relationship 'customer' to AS174 (mutual peering: False)\n- Title: \"Global Crossing leak of UUNET customer route (Jul 2004)\"\n\nLet me think about what's happening here:\n\n1. The prefix 206.223.112.0/20 is legitimately owned by AS174 (UUNET) - RPKI confirms this.\n2. AS2497 (Global Crossing) is announcing this prefix.\n3. The AS-PATH is [2497, 174] - this means the route was learned from AS174 by AS2497, and then AS2497 is re-announcing it.\n4. The relationship: AS2497 is a 'customer' of AS174. This means AS174 is the upstream/provider of AS2497.\n\nWait, let me reconsider the relationship. \"announced AS2497 has relationship 'customer' to the legitimate origin AS174\" - this means AS2497 is a customer of AS174. So AS174 is the upstream of AS2497.\n\nNow, the AS-PATH is [2497, 174]. This means:\n- The route originated at AS174 (the last AS in the path)\n- AS2497 learned it from AS174\n- AS2497 is re-announcing it\n\nSince AS2497 is a customer of AS174, AS2497 should NOT be re-announcing routes it learned from its upstream (AS174). A customer should only announce its own routes, not re-announce routes learned from its provider. This is a classic route leak scenario.\n\nThe title confirms this: \"Global Crossing leak of UUNET customer route (Jul 2004)\"\n\nThis is a route leak, not a hijack. The AS-PATH is legitimate (it shows the correct origin AS174), but the customer (AS2497) is improperly re-announcing a route it learned from its upstream provider (AS174) to the rest of the internet. This is not a hijack because:\n- The origin AS in the path is correct (AS174)\n- RPKI validates the route\n- The issue is that a customer is leaking routes learned from its upstream\n\nThis is NOT:\n- subprefix_hijack: The prefix is the same /20, not a subprefix\n- exact_prefix_hijack: The origin is correct (AS174 is in the path), it's not claiming to be the origin\n- as_path_poisoning: The AS-PATH appears legitimate (2497 learned from 174)\n- benign_traffic_engineering: This is clearly a misconfiguration/leak, not intentional traffic engineering\n\nThis is a route_leak: A customer (AS2497) is re-announcing a route it learned from its upstream provider (AS174) to the broader internet, which it should not do. The AS-PATH shows the correct origin, but the propagation is improper.\n\nConfidence: The title explicitly says \"leak\", the AS-PATH is legitimate, RPKI is valid, and the relationship is customer-to-upstream. This is a textbook route leak. I'd give this high confidence, around 0.95.\n",
-    "prompt_tokens": 241,
-    "completion_tokens": 1024,
+    "content": "\n\n{\n  \"classification\": \"route_leak\",\n  \"confidence\": 0.98,\n  \"rationale\": \"The incident is best classified as a route leak because AS2497, a customer of the legitimate origin AS174, advertised a route for 206.223.112.0/20 with an AS-PATH that includes AS174, indicating that a customer re-advertised a route learned from its provider rather than originating it legitimately. The title explicitly identifies it as a Global Crossing leak of a UUNET customer route, and the customer-to-provider relationship is consistent with a classic BGP route leak rather than a hijack or benign traffic engineering change.\"\n}",
+    "reasoning": "We need answer user's request. Need classify BGP incident. Need output ONLY JSON. Let's analyze.\n\nIncident: prefix 206.223.112.0/20 announced origin AS2497 and AS-PATH [2497, 174] collected by rrc10. RPKI origin status VALID; legitimate origin AS174. Peering context: announced AS2497 has relationship 'customer' to legitimate origin AS174 (mutual peering: False). Title: Global Crossing leak of UUNET customer route (Jul 2004).\n\nNeed classify among subprefix_hijack, exact_prefix_hijack, route_leak, as_path_poisoning, benign_traffic_engineering.\n\nGiven title says leak. AS-PATH [2497, 174] means AS2497 announced route learned from AS174? In BGP path notation usually leftmost is origin? They say announced origin AS2497 and AS-PATH [2497, 174]. If origin AS2497 but path includes 174? Hmm. RPKI valid legitimate origin AS174. AS2497 is customer of AS174. A customer announcing a route with origin AS2497 but path [2497,174] could be a leak: customer AS2497 re-advertises route learned from provider AS174 to other networks, causing route leak. Since prefix is exact /20? It's exact prefix? But classification route_leak likely. Confidence high maybe 0.95. Rationale: RPKI valid for AS174, AS2497 customer, path includes provider AS174 after origin AS2497, title indicates leak, not hijack because origin not legitimate? Wait announced origin AS2497 but RPKI valid legitimate origin AS174. If RPKI status VALID? It says RPKI origin status is VALID; legitimate origin is AS174. That seems contradictory: if announced origin AS2497, RPKI should INVALID unless ROA for AS2497? Maybe maybe status valid means prefix has valid ROA for legitimate origin? The prompt says RPKI origin status is VALID; legitimate origin is AS174. Could mean the route's RPKI validation against legitimate origin? Need not overthink.\n\nClassification: route_leak. Confidence maybe 0.98. Rationale one paragraph.\n\nNeed ensure JSON only. No markdown.\n",
+    "prompt_tokens": 279,
+    "completion_tokens": 719,
     "error": null
   }
 }
