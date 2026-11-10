@@ -1,0 +1,47 @@
+name: routeaegis
+
+mgmt:
+  network: clab-routeaegis-net
+  ipv4-subnet: 172.20.20.0/24
+
+topology:
+  nodes:
+    router-ee:
+      kind: linux
+      image: frrouting/frr:latest
+      mgmt-ipv4: 172.20.20.10
+      binds:
+        - configs/router-ee/daemons:/etc/frr/daemons
+        - configs/router-ee/frr.conf:/etc/frr/frr.conf
+
+    router-isp1:
+      kind: linux
+      image: frrouting/frr:latest
+      mgmt-ipv4: 172.20.20.11
+      binds:
+        - configs/router-isp1/daemons:/etc/frr/daemons
+        - configs/router-isp1/frr.conf:/etc/frr/frr.conf
+
+    router-isp2:
+      kind: linux
+      image: frrouting/frr:latest
+      mgmt-ipv4: 172.20.20.12
+      binds:
+        - configs/router-isp2/daemons:/etc/frr/daemons
+        - configs/router-isp2/frr.conf:/etc/frr/frr.conf
+
+    router-peer:
+      kind: linux
+      image: frrouting/frr:latest
+      mgmt-ipv4: 172.20.20.13
+      binds:
+        - configs/router-peer/daemons:/etc/frr/daemons
+        - configs/router-peer/frr.conf:/etc/frr/frr.conf
+
+    router-rogue:
+      kind: linux
+      image: frrouting/frr:latest
+      mgmt-ipv4: 172.20.20.14
+      binds:
+        - configs/router-rogue/daemons:/etc/frr/daemons
+        - configs/router-rogue/frr.conf:/etc/frr/frr.conf

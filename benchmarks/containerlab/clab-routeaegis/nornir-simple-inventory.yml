@@ -1,0 +1,26 @@
+---
+router-ee:
+    username: 
+    password: 
+    platform: linux
+    hostname: 172.20.20.10
+router-isp1:
+    username: 
+    password: 
+    platform: linux
+    hostname: 172.20.20.11
+router-isp2:
+    username: 
+    password: 
+    platform: linux
+    hostname: 172.20.20.12
+router-peer:
+    username: 
+    password: 
+    platform: linux
+    hostname: 172.20.20.13
+router-rogue:
+    username: 
+    password: 
+    platform: linux
+    hostname: 172.20.20.14

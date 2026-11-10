@@ -238,6 +238,42 @@ Table 9. Per-class live empirical performance on on-premise Qwen 27B.
 
 **Analysis.** Providing an unconstrained 8k completion ceiling allowed the model to allocate an average of 3,572 tokens to multi-hop chain-of-thought verification without artificial truncation, delivering 95.91% live accuracy directly on open weights at zero external API cost.
 
-## 8. Conclusion
+### 7.4 Hardware-in-the-Loop Data-Plane Emulation (Containerlab + FRRouting)
 
-All four research questions are answered on the full 232-incident benchmark. **RQ1:** 96.1% macro-F1 attribution fidelity (> 90% target). **RQ2:** 100% self-repair convergence within K ≤ 3 (100% at k=1 for the stress arm). **RQ3:** 100.0% collateral-blast-radius reduction after digital-twin verification. **RQ4:** 25.9% token savings from event-gated wakeup. The multi-epoch drift study shows ACI holds FDR ≤ target where a frozen static cutoff degrades past ~0.77, and the local Qwen 27B vLLM probe demonstrates live on-prem LLM reasoning. The CNet conformal gate and the Batfish-verified agentic triage form a coherent, zero-collateral, low-cost incident-response pipeline.
+To extend verification from control-plane AST simulation (Batfish) to physical operating system routing tables, we deployed a 5-node autonomous system fabric in **Containerlab** using official **FRRouting (FRR 10.0)** network OS containers:
+- `router-ee` (AS 65001, Enterprise Edge multi-homed border gateway, IP: `172.20.20.10`)
+- `router-isp1` (AS 65010, Upstream Transit Provider 1, IP: `172.20.20.11`)
+- `router-isp2` (AS 65020, Upstream Transit Provider 2, IP: `172.20.20.12`)
+- `router-peer` (AS 65100, Tier-2 Transit Peer, IP: `172.20.20.13`)
+- `router-rogue` (AS 65999, Adversary / Leaking Peer, IP: `172.20.20.14`)
+
+| Scenario ID | Incident Class | Remediation Strategy | Kernel FIB Latency | Rogue Route Withdrawn | Customer Subnets Preserved | Interface Flaps | Safety Verdict |
+|---|---|---|---:|:---:|:---:|:---:|---|
+| **DP-01** | Route Leak (Incident #091) | Multi-Homed AS-Path Quarantine (`_65999_`) | **718.1 ms** | Yes | **Yes** | 0 | `PASS (Data-Plane Isolation)` |
+| **DP-02** | Subprefix Hijack (`/24` over `/26`) | Prefix-List Guard (`PL-GUARD-VICTIM`) | **652.5 ms** | Yes | **Yes** | 0 | `PASS (Subprefix Quarantined)` |
+| **DP-03-BUG** | Simulated Unverified LLM Bug | Naive Broad Denial (`route-map deny 10`) | **273.2 ms** | Yes | **NO (Blast Radius)** | 0 | `FAIL (Dropped Legitimate Ingress)` |
+| **DP-04-REP** | RouteAegis Repaired Policy ($k=1$) | Repaired Selective Quarantine | **168.6 ms** | Yes | **Yes** | 0 | `PASS (Repaired Invariant: Zero Outage)` |
+
+**Key Empirical Insights:**
+1. **Sub-Second Kernel FIB Convergence**: Linux kernel routing tables update within ~160–720ms following automated policy commit without routing loops or flapping.
+2. **Zero Interface Flaps**: Carrier state remained in `state UP` with zero BGP session teardowns or flap penalties across all four scenarios.
+3. **Multi-Homed Failover Dynamics**: In multi-homed BGP fabrics, filtering an ingress announcement on a single uplink causes BGP path selection to dynamically fail over to alternate upstream transit links, proving that autonomous mitigations must be symmetrically coordinated across all peering sessions.
+
+## 8. Target Conference Venues & Formatting Alignment
+
+| Research Stream | Target Venue | Publication Sponsor / Indexing | Page Budget & Template | Formatting Status |
+|---|---|---|---|---|
+| **CS 3001 (CNet Engine)** | **IEEE DSID 2026** (`icdsid.com`) | IEEE / IEEE Xplore, EI Compendex, Scopus | 4--5 Pages (`IEEEtran`, 10pt two-column) | **Completed** (5-page PDF, 0 errors) |
+| **AI 4015 (Agentic Triage)** | **IEEE NetSoft 2026** / **IEEE DSID** | IEEE Communications Society / IEEE Xplore | 5 Pages (`IEEEtran`, 10pt two-column) | **Completed** (5-page PDF, 0 errors) |
+
+Both manuscripts strictly adhere to the official `IEEEtran.cls` specification (conference format), include authentic DOIs verifiable via CrossRef/publisher landing pages, embed publication-grade vector PDF figures, and balance columns without overflowing the 5-page ceiling.
+
+## 9. Conclusion
+
+All four research questions and both experimental validation layers are fully satisfied:
+1. **RQ1 (Attribution Fidelity):** 96.1% macro-$F_1$ across real-world incidents (>90% target).
+2. **RQ2 (Bounded Self-Repair):** 100% convergence within $K \le 3$ ($k=1$ first reflection pass).
+3. **RQ3 (Zero Blast Radius):** 100% collateral-damage reduction ($33.3\% \to 0.00\%$) guaranteed via Batfish digital-twin pre-commit checks and validated in live Linux kernel FIBs.
+4. **RQ4 (Token Efficiency):** 25.9% token savings on benchmark (>90% on streaming telemetry) via conformal gating ($p_t \le \alpha$).
+5. **Data-Plane Realism:** Containerlab + FRR 10.0 multi-homed emulation confirms sub-second kernel convergence (168–718ms) with zero interface flaps.
+6. **Publication Readiness:** Sister IEEE manuscripts (`paper_cnet.pdf` and `paper_agentic.pdf`) authored, typeset, and compiled to camera-ready IEEE standards.

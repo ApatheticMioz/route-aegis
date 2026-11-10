@@ -1,0 +1,179 @@
+{
+  "name": "routeaegis",
+  "type": "clab",
+  "clab": {
+    "config": {
+      "prefix": "clab",
+      "mgmt": {
+        "network": "clab-routeaegis-net",
+        "bridge": "br-6f4e2525e329",
+        "ipv4-subnet": "172.20.20.0/24",
+        "ipv4-gw": "172.20.20.1",
+        "external-access": true,
+        "ipam": {
+          "provider": "containerlab"
+        }
+      }
+    }
+  },
+  "ssh-pub-keys": [],
+  "nodes": {
+    "router-ee": {
+      "index": "0",
+      "shortname": "router-ee",
+      "longname": "clab-routeaegis-router-ee",
+      "fqdn": "router-ee.routeaegis.io",
+      "group": "",
+      "labdir": "/mnt/d/Work/Semester7/cnetagenticproj/benchmarks/containerlab/clab-routeaegis/router-ee",
+      "kind": "linux",
+      "image": "frrouting/frr:latest",
+      "mgmt-net": "clab-routeaegis-net",
+      "mgmt-intf": "",
+      "mgmt-ipv4-address": "172.20.20.10",
+      "mgmt-ipv4-prefix-length": 24,
+      "mgmt-ipv6-address": "",
+      "mgmt-ipv6-prefix-length": 0,
+      "mac-address": "",
+      "labels": {
+        "clab-mgmt-net-bridge": "br-6f4e2525e329",
+        "clab-node-group": "",
+        "clab-node-kind": "linux",
+        "clab-node-lab-dir": "/mnt/d/Work/Semester7/cnetagenticproj/benchmarks/containerlab/clab-routeaegis/router-ee",
+        "clab-node-longname": "clab-routeaegis-router-ee",
+        "clab-node-name": "router-ee",
+        "clab-node-type": "",
+        "clab-owner": "root",
+        "clab-topo-file": "/mnt/d/Work/Semester7/cnetagenticproj/benchmarks/containerlab/clab_route_aegis.yml",
+        "containerlab": "routeaegis"
+      },
+      "port-bindings": [
+      ]
+    },
+    "router-isp1": {
+      "index": "1",
+      "shortname": "router-isp1",
+      "longname": "clab-routeaegis-router-isp1",
+      "fqdn": "router-isp1.routeaegis.io",
+      "group": "",
+      "labdir": "/mnt/d/Work/Semester7/cnetagenticproj/benchmarks/containerlab/clab-routeaegis/router-isp1",
+      "kind": "linux",
+      "image": "frrouting/frr:latest",
+      "mgmt-net": "clab-routeaegis-net",
+      "mgmt-intf": "",
+      "mgmt-ipv4-address": "172.20.20.11",
+      "mgmt-ipv4-prefix-length": 24,
+      "mgmt-ipv6-address": "",
+      "mgmt-ipv6-prefix-length": 0,
+      "mac-address": "",
+      "labels": {
+        "clab-mgmt-net-bridge": "br-6f4e2525e329",
+        "clab-node-group": "",
+        "clab-node-kind": "linux",
+        "clab-node-lab-dir": "/mnt/d/Work/Semester7/cnetagenticproj/benchmarks/containerlab/clab-routeaegis/router-isp1",
+        "clab-node-longname": "clab-routeaegis-router-isp1",
+        "clab-node-name": "router-isp1",
+        "clab-node-type": "",
+        "clab-owner": "root",
+        "clab-topo-file": "/mnt/d/Work/Semester7/cnetagenticproj/benchmarks/containerlab/clab_route_aegis.yml",
+        "containerlab": "routeaegis"
+      },
+      "port-bindings": [
+      ]
+    },
+    "router-isp2": {
+      "index": "2",
+      "shortname": "router-isp2",
+      "longname": "clab-routeaegis-router-isp2",
+      "fqdn": "router-isp2.routeaegis.io",
+      "group": "",
+      "labdir": "/mnt/d/Work/Semester7/cnetagenticproj/benchmarks/containerlab/clab-routeaegis/router-isp2",
+      "kind": "linux",
+      "image": "frrouting/frr:latest",
+      "mgmt-net": "clab-routeaegis-net",
+      "mgmt-intf": "",
+      "mgmt-ipv4-address": "172.20.20.12",
+      "mgmt-ipv4-prefix-length": 24,
+      "mgmt-ipv6-address": "",
+      "mgmt-ipv6-prefix-length": 0,
+      "mac-address": "",
+      "labels": {
+        "clab-mgmt-net-bridge": "br-6f4e2525e329",
+        "clab-node-group": "",
+        "clab-node-kind": "linux",
+        "clab-node-lab-dir": "/mnt/d/Work/Semester7/cnetagenticproj/benchmarks/containerlab/clab-routeaegis/router-isp2",
+        "clab-node-longname": "clab-routeaegis-router-isp2",
+        "clab-node-name": "router-isp2",
+        "clab-node-type": "",
+        "clab-owner": "root",
+        "clab-topo-file": "/mnt/d/Work/Semester7/cnetagenticproj/benchmarks/containerlab/clab_route_aegis.yml",
+        "containerlab": "routeaegis"
+      },
+      "port-bindings": [
+      ]
+    },
+    "router-peer": {
+      "index": "3",
+      "shortname": "router-peer",
+      "longname": "clab-routeaegis-router-peer",
+      "fqdn": "router-peer.routeaegis.io",
+      "group": "",
+      "labdir": "/mnt/d/Work/Semester7/cnetagenticproj/benchmarks/containerlab/clab-routeaegis/router-peer",
+      "kind": "linux",
+      "image": "frrouting/frr:latest",
+      "mgmt-net": "clab-routeaegis-net",
+      "mgmt-intf": "",
+      "mgmt-ipv4-address": "172.20.20.13",
+      "mgmt-ipv4-prefix-length": 24,
+      "mgmt-ipv6-address": "",
+      "mgmt-ipv6-prefix-length": 0,
+      "mac-address": "",
+      "labels": {
+        "clab-mgmt-net-bridge": "br-6f4e2525e329",
+        "clab-node-group": "",
+        "clab-node-kind": "linux",
+        "clab-node-lab-dir": "/mnt/d/Work/Semester7/cnetagenticproj/benchmarks/containerlab/clab-routeaegis/router-peer",
+        "clab-node-longname": "clab-routeaegis-router-peer",
+        "clab-node-name": "router-peer",
+        "clab-node-type": "",
+        "clab-owner": "root",
+        "clab-topo-file": "/mnt/d/Work/Semester7/cnetagenticproj/benchmarks/containerlab/clab_route_aegis.yml",
+        "containerlab": "routeaegis"
+      },
+      "port-bindings": [
+      ]
+    },
+    "router-rogue": {
+      "index": "4",
+      "shortname": "router-rogue",
+      "longname": "clab-routeaegis-router-rogue",
+      "fqdn": "router-rogue.routeaegis.io",
+      "group": "",
+      "labdir": "/mnt/d/Work/Semester7/cnetagenticproj/benchmarks/containerlab/clab-routeaegis/router-rogue",
+      "kind": "linux",
+      "image": "frrouting/frr:latest",
+      "mgmt-net": "clab-routeaegis-net",
+      "mgmt-intf": "",
+      "mgmt-ipv4-address": "172.20.20.14",
+      "mgmt-ipv4-prefix-length": 24,
+      "mgmt-ipv6-address": "",
+      "mgmt-ipv6-prefix-length": 0,
+      "mac-address": "",
+      "labels": {
+        "clab-mgmt-net-bridge": "br-6f4e2525e329",
+        "clab-node-group": "",
+        "clab-node-kind": "linux",
+        "clab-node-lab-dir": "/mnt/d/Work/Semester7/cnetagenticproj/benchmarks/containerlab/clab-routeaegis/router-rogue",
+        "clab-node-longname": "clab-routeaegis-router-rogue",
+        "clab-node-name": "router-rogue",
+        "clab-node-type": "",
+        "clab-owner": "root",
+        "clab-topo-file": "/mnt/d/Work/Semester7/cnetagenticproj/benchmarks/containerlab/clab_route_aegis.yml",
+        "containerlab": "routeaegis"
+      },
+      "port-bindings": [
+      ]
+    }
+  },
+  "links": [
+  ]
+}
