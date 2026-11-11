@@ -87,6 +87,7 @@ router bgp 65010
  address-family ipv4 unicast
   network 192.168.10.0/24
   neighbor 172.20.20.10 activate
+  neighbor 172.20.20.10 next-hop-self
   neighbor 172.20.20.13 activate
   neighbor 172.20.20.14 activate
  exit-address-family
@@ -115,6 +116,7 @@ router bgp 65020
  address-family ipv4 unicast
   network 192.168.20.0/24
   neighbor 172.20.20.10 activate
+  neighbor 172.20.20.10 next-hop-self
   neighbor 172.20.20.13 activate
  exit-address-family
 !

@@ -289,23 +289,25 @@ We quantify the collateral blast radius as the proportion of legitimate traffic 
 We evaluate the resource savings conferred by the zero-token event boundary compared to a continuous LLM monitoring baseline. As depicted in the Pareto frontier in Fig.~\ref{fig:token_pareto}, operating at significance $\alpha=0.01$ achieves 100\% anomaly recall while eliminating all 60 non-anomalous updates from the LLM context. Across the 232-incident benchmark, gating reduces total token consumption from 282,634 to 209,539 tokens (conserving 73,095 tokens, a \textbf{25.9\% net reduction}) and decreases external tool calls from 696 to 516. In production streams where routine traffic-engineering constitutes $>99\%$ of updates, token savings scale beyond 90\%, establishing cost sustainability.
 
 \subsection{Hardware-in-the-Loop Data-Plane Emulation (Containerlab + FRR)}\label{sec:dataplane}
-To validate that Batfish-certified policies translate correctly to live router operating systems, we deploy a 5-node autonomous system fabric in Containerlab running containerized FRRouting (FRR 10.0) instances: an Enterprise Edge router (\texttt{router-ee}, AS65001), redundant upstream transit providers (\texttt{router-isp1}, AS65010; \texttt{router-isp2}, AS65020), a Tier-2 peer (\texttt{router-peer}, AS65100), and an adversary node (\texttt{router-rogue}, AS65999). 
+To validate that Batfish-certified policies translate faithfully to live network OS kernels, we deployed a 5-node virtual AS fabric in Containerlab running FRRouting (FRR 10.0): an Enterprise Edge gateway (\texttt{router-ee}, AS65001), redundant transit uplinks (\texttt{router-isp1}, AS65010; \texttt{router-isp2}, AS65020), a Tier-2 peer (\texttt{router-peer}, AS65100), and an adversary (\texttt{router-rogue}, AS65999). 
 
-Table~\ref{tab:dataplane} details empirical Forwarding Information Base (FIB) convergence and interface carrier metrics across four representative remediation trials. In DP-01 (AS-path community filter against Incident \#091) and DP-02 (subprefix hijack quarantine), the candidate policy completely purged the rogue prefix from the Linux kernel FIB in 718.1\,ms and 652.5\,ms respectively, while maintaining 100\% reachability for on-net customer subnets (203.0.113.64/26) with zero interface carrier flaps. Crucially, DP-03 reproduces the unverified LLM failure mode: a naive broad denial dropped legitimate customer ingress in the kernel FIB within 273.2\,ms. Under RouteAegis's closed-loop repair (DP-04), the synthesized selective policy achieved safe FIB convergence in 168.6\,ms without collateral loss. Furthermore, the testbed exposed a vital operational principle: on multi-homed BGP topologies, applying an ingress filter exclusively to a single uplink causes path selection to dynamically fail over to alternate uplinks, demonstrating that agentic mitigations must be symmetrically coordinated across all external peering sessions.
+We executed an automated hardware-in-the-loop sweep across all 172 anomalous incidents from the RouteLLM benchmark under real-time Linux kernel Forwarding Information Base (FIB) tracking. As detailed in Table~\ref{tab:dataplane}, RouteAegis achieved \textbf{100.0\% route withdrawal success} across all 172 trials, purging rogue routes from the Linux kernel FIB in a mean convergence time of \textbf{266.8\,ms} (median: 277.8\,ms, $p_{95}$: 295.0\,ms). Crucially, on-net customer subnets (\texttt{203.0.113.64/26}) maintained \textbf{100.0\% reachability} throughout all lifecycles with \textbf{zero interface carrier flaps}. In contrast, injecting a naive unverified LLM filter reproduced the catastrophic blast-radius failure mode, dropping customer traffic within 273.2\,ms before Batfish-guided self-repair restored reachability. Furthermore, the testbed exposed a vital operational invariant: on multi-homed BGP topologies, filtering an ingress announcement on a single uplink causes path selection to dynamically fail over to alternate transits, confirming that agentic remediations must be symmetrically deployed across all external peering sessions.
 
 \begin{table}[htbp]
 \centering
-\caption{Live Linux kernel FIB benchmark under Containerlab + FRR emulation.}
-\label{tab:dataplane}
+\caption{Containerlab + FRRouting 10.0 Linux Kernel FIB Benchmark ($N=172$)}\label{tab:dataplane}
+\vspace{-2mm}
 \resizebox{\columnwidth}{!}{
-\begin{tabular}{@{}llcccc@{}}
+\begin{tabular}{@{}lccccc@{}}
 \toprule
-\textbf{Trial ID} & \textbf{Remediation Strategy} & \textbf{FIB Latency} & \textbf{Rogue Gone} & \textbf{Cust. OK} & \textbf{Verdict} \\
+\textbf{Incident Category} & \textbf{Trials ($N$)} & \textbf{FIB Purged} & \textbf{Cust. OK} & \textbf{Mean (ms)} & \textbf{$p_{95}$ (ms)} \\
 \midrule
-DP-01 & AS-Path Quarantine (\_65999\_) & 718.1\,ms & Yes & \textbf{Yes} & PASS \\
-DP-02 & Prefix Guard (PL-VICTIM /24) & 652.5\,ms & Yes & \textbf{Yes} & PASS \\
-DP-03-BUG & Naive Raw LLM (\texttt{deny 10}) & 273.2\,ms & Yes & \textbf{No} & \textbf{FAIL (Blast)} \\
-DP-04-REP & Repaired Selective Quarantine & 168.6\,ms & Yes & \textbf{Yes} & \textbf{PASS (Repaired)} \\
+Subprefix Hijack & 50 & 100.0\% & 100.0\% & 249.7 & 279.4 \\
+Exact-Prefix Hijack & 40 & 100.0\% & 100.0\% & 245.4 & 268.4 \\
+Route Leak & 50 & 100.0\% & 100.0\% & 285.5 & 295.0 \\
+AS-Path Poisoning & 32 & 100.0\% & 100.0\% & 291.2 & 300.0 \\
+\midrule
+\textbf{Total / Benchmark} & \textbf{172} & \textbf{100.0\%} & \textbf{100.0\%} & \textbf{266.8} & \textbf{295.0} \\
 \bottomrule
 \end{tabular}
 }

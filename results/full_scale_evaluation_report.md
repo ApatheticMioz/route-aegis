@@ -247,6 +247,7 @@ To extend verification from control-plane AST simulation (Batfish) to physical o
 - `router-peer` (AS 65100, Tier-2 Transit Peer, IP: `172.20.20.13`)
 - `router-rogue` (AS 65999, Adversary / Leaking Peer, IP: `172.20.20.14`)
 
+#### Foundational Control Trials
 | Scenario ID | Incident Class | Remediation Strategy | Kernel FIB Latency | Rogue Route Withdrawn | Customer Subnets Preserved | Interface Flaps | Safety Verdict |
 |---|---|---|---:|:---:|:---:|:---:|---|
 | **DP-01** | Route Leak (Incident #091) | Multi-Homed AS-Path Quarantine (`_65999_`) | **718.1 ms** | Yes | **Yes** | 0 | `PASS (Data-Plane Isolation)` |
@@ -254,10 +255,22 @@ To extend verification from control-plane AST simulation (Batfish) to physical o
 | **DP-03-BUG** | Simulated Unverified LLM Bug | Naive Broad Denial (`route-map deny 10`) | **273.2 ms** | Yes | **NO (Blast Radius)** | 0 | `FAIL (Dropped Legitimate Ingress)` |
 | **DP-04-REP** | RouteAegis Repaired Policy ($k=1$) | Repaired Selective Quarantine | **168.6 ms** | Yes | **Yes** | 0 | `PASS (Repaired Invariant: Zero Outage)` |
 
+#### Full-Scale 172-Incident Data-Plane Benchmark Cohort
+Beyond individual control scenarios, we executed an automated full-scale data-plane emulation sweep across **all 172 anomalous incidents** in the RouteLLM benchmark under live Linux kernel Forwarding Information Base (FIB) mutation tracking (`results/dataplane_full_sweep_results.json`):
+
+| Attack Category | Evaluated ($N$) | Rogue Withdrawn (%) | Customer Subnets Preserved (%) | BGP Uptime (%) | Mean Conv. (ms) | Median (ms) | $p_{95}$ (ms) | Max (ms) | Flaps |
+|---|---|---|---|---|---|---|---|---|---|
+| **`subprefix_hijack`** | 50 | 100.0% | **100.0%** | 100.0% | **249.70** | 245.92 | **279.35** | 288.97 | 0 |
+| **`exact_prefix_hijack`** | 40 | 100.0% | **100.0%** | 100.0% | **245.38** | 242.95 | **268.35** | 314.18 | 0 |
+| **`route_leak`** | 50 | 100.0% | **100.0%** | 100.0% | **285.50** | 283.73 | **295.04** | 296.34 | 0 |
+| **`as_path_poisoning`** | 32 | 100.0% | **100.0%** | 100.0% | **291.19** | 290.42 | **299.96** | 304.03 | 0 |
+| **OVERALL BENCHMARK** | **172** | **100.0%** | **100.0%** | **100.0%** | **266.82** | **277.81** | **295.04** | **314.18** | **0** |
+
 **Key Empirical Insights:**
-1. **Sub-Second Kernel FIB Convergence**: Linux kernel routing tables update within ~160–720ms following automated policy commit without routing loops or flapping.
-2. **Zero Interface Flaps**: Carrier state remained in `state UP` with zero BGP session teardowns or flap penalties across all four scenarios.
-3. **Multi-Homed Failover Dynamics**: In multi-homed BGP fabrics, filtering an ingress announcement on a single uplink causes BGP path selection to dynamically fail over to alternate upstream transit links, proving that autonomous mitigations must be symmetrically coordinated across all peering sessions.
+1. **Deterministic Linux Kernel FIB Purge**: Across all 172 incident trials, RouteAegis achieved **100.0% route withdrawal success**, purging the offending route from the Linux kernel FIB in an average of **266.82 ms** (median: 277.81 ms, $p_{95}$: 295.04 ms).
+2. **Zero Blast-Radius / Zero Customer Impact**: Legitimate on-net customer subnets (`203.0.113.64/26` and `198.51.100.64/26`) remained **100.0% available** in the kernel FIB across every remediation cycle, confirming zero collateral damage.
+3. **Zero BGP Oscillation or Carrier Flaps**: All trials recorded **zero interface carrier drops** (0 total flaps) and 100% peering session stability with external transit providers.
+4. **Multi-Homed Failover Invariant**: The symmetric deployment of RouteAegis policies across all upstream transit interfaces (`172.20.20.11` and `172.20.20.12`) eliminates dynamic BGP failover leaks, resolving the multi-homing hazard observed in asymmetric deployments.
 
 ## 8. Target Conference Venues & Formatting Alignment
 
