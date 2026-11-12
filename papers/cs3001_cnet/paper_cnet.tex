@@ -125,7 +125,7 @@ To capture routing semantics, each AS $a_i \in \mathbb{N}$ is mapped into a $d$-
     \item Interconnection presence across public Internet Exchange Points (IXPs).
 \end{itemize}
 
-Given an announced AS-path sequence $\mathbf{a}_{\text{path}} = [a_1, a_2, \dots, a_L]$, the aggregated transit path vector $\mathbf{v}_{\text{path}}$ is computed via exponentially decaying positional weights:
+Given an announced AS-path sequence $\mathbf{a}_{\text{path}} = [a_1, \dots, a_L]$, the aggregated transit path vector $\mathbf{v}_{\text{path}}$ is computed via exponentially decaying positional weights:
 \begin{equation}
     \mathbf{v}_{\text{path}} = \sum_{k=1}^L w_k \mathbf{v}_{a_k}, \quad w_k = \frac{\exp(-\lambda k)}{\sum_{j=1}^L \exp(-\lambda j)},
 \end{equation}
@@ -158,7 +158,7 @@ The complete online calibration algorithm is detailed in Algorithm~\ref{alg:cnet
 Under the null hypothesis that $u_t$ conforms to the sliding calibration distribution, $p_t$ is uniformly sub-distributed on $[0, 1]$.
 
 \begin{algorithm}[t]
-\caption{Online Adaptive Conformal Gating with Benjamini--Hochberg FDR Control}
+\caption{Online Adaptive Conformal Gating with Benjamini--Hochberg False Discovery Control}
 \label{alg:cnet_pipeline}
 \footnotesize
 \begin{algorithmic}[1]
@@ -279,7 +279,7 @@ As shown in Table~\ref{tab:benchmark_gating} and Fig.~\ref{fig:bh_rejection}, th
 
 As illustrated in Fig.~\ref{fig:score_distribution}, the Gao--Rexford-regularized scoring function (Eq.~\ref{eq:score_formulation}) establishes a sharp separation: benign traffic engineering yields an average non-conformity score of $0.1420$ ($\max = 0.3210$), whereas malicious incidents range from $0.7500$ to $1.0000$ (route leaks average $0.8234$, exact-prefix hijacks average $0.8845$, and subprefix hijacks average $0.9412$). This clear separation ensures that conformal quantiles reliably isolate operational churn from policy violations.
 
-\balance
+%\balance
 \section{Discussion and Limitations}\label{sec:discussion}
 
 \textbf{Theoretical Implications of Conformal NetOps:} To our knowledge, RouteAegis represents the first application of Adaptive Conformal Inference to inter-domain network telemetry. By casting routing anomaly detection as an online quantile-tracking problem under non-exchangeability, we establish that statistical safety guarantees can be maintained even under intense Internet policy churn.
