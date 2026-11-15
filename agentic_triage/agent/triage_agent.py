@@ -282,6 +282,9 @@ class TriageAgent:
         initial_strategy: str = "targeted_origin",
         max_repair: int = REPAIR_BUDGET,
         env_path: Optional[str] = None,
+        zero_rubric: bool = False,
+        noise_rate: float = 0.0,
+        noise_seed: Optional[int] = None,
     ) -> None:
         if provider not in ("groq", "openrouter"):
             raise ValueError(f"unsupported LLM provider: {provider!r}")
@@ -298,6 +301,8 @@ class TriageAgent:
         self.provider = provider
         self.initial_strategy = initial_strategy
         self.max_repair = int(max_repair)
+        self.zero_rubric = bool(zero_rubric)
+        self.noise_rate = float(noise_rate)
 
         # Load credentials from .env (never fatal; offline mode needs none).
         if load_dotenv is not None:
@@ -309,9 +314,9 @@ class TriageAgent:
         else:
             self.model = os.environ.get("OPENROUTER_MODEL", "meta-llama/llama-3.3-70b-instruct:free")
 
-        # Phase-2 grounding tools (deterministic offline by default).
-        self.rpki = RPKITool(use_live=use_live)
-        self.peeringdb = PeeringDBTool(use_live=use_live)
+        # Phase-2 grounding tools (deterministic offline by default, optional noise injection).
+        self.rpki = RPKITool(use_live=use_live, noise_rate=self.noise_rate, seed=noise_seed)
+        self.peeringdb = PeeringDBTool(use_live=use_live, noise_rate=self.noise_rate, seed=noise_seed)
         self.looking_glass = LookingGlassTool(use_live=use_live)
         # Phase-3 digital-twin verifier.
         self.verifier = BatfishDigitalTwinVerifier(use_pybatfish=use_pybatfish)
@@ -321,6 +326,22 @@ class TriageAgent:
 
         # Scratch state for the closed-loop repair closure.
         self._last_candidates: List[CandidateMitigation] = []
+
+    def _attribution_system_prompt(self) -> str:
+        """System prompt used for Phase-2 root cause attribution.
+
+        When ``zero_rubric`` is True, the explicit if-else decision rules are omitted,
+        requiring the model to deduce root cause from RFC 6480/7908 principles alone.
+        """
+        if self.zero_rubric:
+            return prompts.ZERO_RUBRIC_SYSTEM_PROMPT + "\n\n" + prompts.DIAGNOSTIC_HEURISTICS
+        return (
+            prompts.SYSTEM_PROMPT
+            + "\n\n"
+            + prompts.DIAGNOSTIC_HEURISTICS
+            + "\n\n"
+            + prompts.TAXONOMY_MAPPING_RULES
+        )
 
     # ------------------------------------------------------------------ #
     # Public API
@@ -458,8 +479,7 @@ class TriageAgent:
         looking: LookingGlassFact = facts["looking"]
         user = self._attribution_user_prompt(envelope, rpki, peering, looking)
         text, (pt, ct) = self._llm_chat(
-            prompts.SYSTEM_PROMPT + "\n\n" + prompts.DIAGNOSTIC_HEURISTICS
-            + "\n\n" + prompts.TAXONOMY_MAPPING_RULES,
+            self._attribution_system_prompt(),
             user,
         )
         if text is None:
@@ -538,8 +558,7 @@ class TriageAgent:
         user = self._attribution_user_prompt(envelope, rpki, peering, looking)
         try:
             resp = self.local_vllm_client.chat(
-                prompts.SYSTEM_PROMPT + "\n\n" + prompts.DIAGNOSTIC_HEURISTICS
-                + "\n\n" + prompts.TAXONOMY_MAPPING_RULES,
+                self._attribution_system_prompt(),
                 user,
                 max_tokens=1024,
             )

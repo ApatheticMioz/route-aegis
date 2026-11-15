@@ -31,7 +31,14 @@ ALPHA_MAX = 0.5
 
 
 class AdaptiveConformalCalibrator:
-    """Sliding-window adaptive conformal calibrator with ACI + BH-FDR."""
+    """Sliding-window adaptive conformal calibrator with ACI + BH-FDR.
+
+    Supports both:
+    * Standard ACI (Gibbs & Candes 2021): unconditionally appends all scores to W_t.
+    * Quarantined ACI (Q-ACI, quarantine=True): isolates non-conformal anomaly
+      scores (err_t == 1) into a quarantine buffer W_quarantine so attack bursts
+      do not inflate the decision quantile q_t (preventing anomaly masking).
+    """
 
     def __init__(
         self,
@@ -39,6 +46,8 @@ class AdaptiveConformalCalibrator:
         window_size: int = 500,
         adaptation_rate: float = 0.01,
         init_alpha: Optional[float] = None,
+        quarantine: bool = False,
+        min_samples: int = 10,
     ) -> None:
         if not 0.0 < target_alpha < 1.0:
             raise ValueError(f"target_alpha must be in (0, 1), got {target_alpha}")
@@ -46,11 +55,22 @@ class AdaptiveConformalCalibrator:
             raise ValueError(f"window_size must be positive, got {window_size}")
         if adaptation_rate <= 0.0:
             raise ValueError(f"adaptation_rate must be positive, got {adaptation_rate}")
+        if min_samples < 0:
+            raise ValueError(f"min_samples must be non-negative, got {min_samples}")
         self.target_alpha = float(target_alpha)
         self.window_size = int(window_size)
         self.gamma = float(adaptation_rate)
         self.alpha = float(target_alpha if init_alpha is None else init_alpha)
+        self.quarantine = bool(quarantine)
+        self.min_samples = int(min_samples)
         self._window: deque[float] = deque(maxlen=self.window_size)
+        self._quarantine_window: deque[float] = deque(maxlen=self.window_size)
+        self._total_quarantined_count: int = 0
+
+    def warmup(self, scores: Sequence[float]) -> None:
+        """Pre-populate the reference null window with known nominal calibration scores."""
+        for s in scores:
+            self._window.append(float(s))
 
     # ------------------------------------------------------------------ #
     # Sliding window helpers
@@ -59,6 +79,21 @@ class AdaptiveConformalCalibrator:
     def window(self) -> np.ndarray:
         """Current calibration window as a numpy array (may be empty)."""
         return np.array(self._window, dtype=np.float64)
+
+    @property
+    def quarantine_window(self) -> np.ndarray:
+        """Current quarantine buffer as a numpy array."""
+        return np.array(self._quarantine_window, dtype=np.float64)
+
+    @property
+    def quarantined_count(self) -> int:
+        """Number of anomalous scores currently stored in the quarantine window."""
+        return len(self._quarantine_window)
+
+    @property
+    def total_quarantined(self) -> int:
+        """Cumulative total of scores routed to quarantine since initialization."""
+        return self._total_quarantined_count
 
     def __len__(self) -> int:
         return len(self._window)
@@ -74,7 +109,7 @@ class AdaptiveConformalCalibrator:
     # ACI step
     # ------------------------------------------------------------------ #
 
-    def step(self, score: float) -> dict:
+    def step(self, score: float, force_quarantine: Optional[bool] = None) -> dict:
         """
         Advance the calibrator one timestep on a new score ``S_t``.
 
@@ -83,9 +118,11 @@ class AdaptiveConformalCalibrator:
           * ``p_t``   - empirical conformal p-value
           * ``err_t`` - miscoverage indicator ``I(S_t > q_t)``
           * ``alpha_next`` - updated significance level for the next step
+          * ``quarantined`` - whether this score was routed to quarantine
 
-        The calibrator window is updated in place (score appended), and the
-        stored ``alpha`` advances to ``alpha_{t+1}``.
+        The stored ``alpha`` advances to ``alpha_{t+1}``. When quarantine is
+        active and ``err_t == 1``, the score is isolated from the reference
+        null window to prevent threshold explosion during sustained attacks.
         """
         q_t = self._quantile()
         # Miscoverage indicator against the current threshold.
@@ -100,10 +137,30 @@ class AdaptiveConformalCalibrator:
         # ACI update rule.
         alpha_next = self.alpha + self.gamma * (self.target_alpha - err_t)
         alpha_next = float(min(ALPHA_MAX, max(ALPHA_MIN, alpha_next)))
-        # Commit state.
-        self._window.append(float(score))
+
+        # Commit state: Quarantined ACI defense against attack contamination.
+        # Quarantine activates only after min_samples have been accumulated
+        # in the null window, avoiding cold-start lockup on initial samples.
+        can_quarantine = (len(self._window) >= self.min_samples)
+        should_quarantine = (
+            force_quarantine
+            if force_quarantine is not None
+            else (self.quarantine and err_t == 1 and can_quarantine)
+        )
+        if should_quarantine:
+            self._quarantine_window.append(float(score))
+            self._total_quarantined_count += 1
+        else:
+            self._window.append(float(score))
+
         self.alpha = alpha_next
-        return {"q_t": q_t, "p_t": p_t, "err_t": err_t, "alpha_next": alpha_next}
+        return {
+            "q_t": q_t,
+            "p_t": p_t,
+            "err_t": err_t,
+            "alpha_next": alpha_next,
+            "quarantined": should_quarantine,
+        }
 
     def p_value(self, score: float) -> float:
         """Empirical conformal p-value of ``score`` against the current window."""
@@ -152,3 +209,29 @@ class AdaptiveConformalCalibrator:
             reject_flags[idx] = True
         reject_indices = [i for i, f in enumerate(reject_flags) if f]
         return order, sorted(reject_indices), reject_flags
+
+
+class QuarantinedAdaptiveConformalCalibrator(AdaptiveConformalCalibrator):
+    """Adaptive Conformal Calibrator with automatic anomaly quarantine (Q-ACI).
+
+    Isolates non-conformal scores (err_t == 1) from the reference null window W_t,
+    protecting the decision quantile q_t from inflation during persistent attacks.
+    """
+
+    def __init__(
+        self,
+        target_alpha: float = 0.01,
+        window_size: int = 500,
+        adaptation_rate: float = 0.01,
+        init_alpha: Optional[float] = None,
+        min_samples: int = 10,
+    ) -> None:
+        super().__init__(
+            target_alpha=target_alpha,
+            window_size=window_size,
+            adaptation_rate=adaptation_rate,
+            init_alpha=init_alpha,
+            quarantine=True,
+            min_samples=min_samples,
+        )
+

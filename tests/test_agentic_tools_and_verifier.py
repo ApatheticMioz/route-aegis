@@ -551,3 +551,55 @@ class TestParserAndSyntax:
         # No coordinator is listening in the offline environment, so even a
         # use_pybatfish=True verifier degrades to the local simulator.
         assert verifier.engine_in_use() == "local-simulator"
+
+
+# --------------------------------------------------------------------------- #
+# 8. Zero-rubric prompt & telemetry noise tests
+# --------------------------------------------------------------------------- #
+class TestZeroRubricAndNoise:
+    def test_zero_rubric_prompt_content(self):
+        from agentic_triage.agent import prompts
+        from agentic_triage.agent.triage_agent import TriageAgent
+
+        # Check RFC foundations
+        assert "RFC 4271" in prompts.ZERO_RUBRIC_SYSTEM_PROMPT
+        assert "RFC 6480" in prompts.ZERO_RUBRIC_SYSTEM_PROMPT
+        assert "RFC 7908" in prompts.ZERO_RUBRIC_SYSTEM_PROMPT
+        assert "Gao-Rexford" in prompts.ZERO_RUBRIC_SYSTEM_PROMPT
+
+        # Check absence of rigid decision tree
+        assert "announced origin == legitimate origin:" not in prompts.ZERO_RUBRIC_SYSTEM_PROMPT
+        assert "TAXONOMY_MAPPING_RULES" not in prompts.ZERO_RUBRIC_SYSTEM_PROMPT
+
+        # Check TriageAgent prompt generation
+        agent_zr = TriageAgent(zero_rubric=True)
+        assert "RFC 7908" in agent_zr._attribution_system_prompt()
+        assert "TAXONOMY_MAPPING_RULES" not in agent_zr._attribution_system_prompt()
+        assert "announced origin == legitimate origin:" not in agent_zr._attribution_system_prompt()
+
+        agent_std = TriageAgent(zero_rubric=False)
+        assert "Map the aggregated signals to exactly one taxonomy label" in agent_std._attribution_system_prompt()
+
+    def test_rpki_noise_injection(self):
+        # Nominal tool
+        clean_tool = RPKITool(use_live=False, noise_rate=0.0)
+        clean_fact = clean_tool.validate("206.223.112.0/20", 174)
+        assert clean_fact.status == "VALID"
+        assert clean_fact.authorized_asn is not None
+
+        # Fully noised tool
+        noisy_tool = RPKITool(use_live=False, noise_rate=1.0, seed=42)
+        noisy_fact = noisy_tool.validate("206.223.112.0/20", 174)
+        assert noisy_fact.status == "NOT_FOUND"
+        assert noisy_fact.authorized_asn is None
+
+    def test_peeringdb_noise_injection(self):
+        clean_tool = PeeringDBTool(use_live=False, noise_rate=0.0)
+        clean_fact = clean_tool.query(174, peer_asn=3356)
+        assert clean_fact.info_type == "NSP"
+
+        noisy_tool = PeeringDBTool(use_live=False, noise_rate=1.0, seed=42)
+        noisy_fact = noisy_tool.query(174, peer_asn=3356)
+        assert noisy_fact.info_type is None
+        assert noisy_fact.has_mutual_peering is False
+

@@ -19,6 +19,7 @@ from __future__ import annotations
 from typing import Optional
 
 import httpx
+import numpy as np
 
 from core.schema import PeeringDBFact
 from agentic_triage import ground_truth
@@ -32,9 +33,17 @@ PEERINGDB_NETPEER_URL = "https://www.peeringdb.com/api/netpeer?net1=&net2="
 class PeeringDBTool:
     """Deterministic PeeringDB interconnection-intent tool."""
 
-    def __init__(self, use_live: bool = False, timeout: float = 3.0) -> None:
+    def __init__(
+        self,
+        use_live: bool = False,
+        timeout: float = 3.0,
+        noise_rate: float = 0.0,
+        seed: Optional[int] = None,
+    ) -> None:
         self.use_live = use_live
         self.timeout = timeout
+        self.noise_rate = float(noise_rate)
+        self._rng = np.random.default_rng(seed) if (seed is not None or noise_rate > 0.0) else None
         self._topos = TopologyManager()
 
     # ------------------------------------------------------------------ #
@@ -48,18 +57,40 @@ class PeeringDBTool:
         the offline registry.
         """
         if self.use_live:
-            live = self._query_live(asn, peer_asn)
-            if live is not None:
-                return live
-        meta = ground_truth.as_metadata(asn)
-        return PeeringDBFact(
-            asn=asn,
-            name=str(meta["name"]),
-            org_id=meta["org_id"],  # type: ignore[arg-type]
-            info_type=meta["info_type"],  # type: ignore[arg-type]
-            policy_general=meta["policy"],  # type: ignore[arg-type]
-            has_mutual_peering=self._mutual_peering(asn, peer_asn),
-        )
+            fact = self._query_live(asn, peer_asn)
+            if fact is None:
+                meta = ground_truth.as_metadata(asn)
+                fact = PeeringDBFact(
+                    asn=asn,
+                    name=str(meta["name"]),
+                    org_id=meta["org_id"],  # type: ignore[arg-type]
+                    info_type=meta["info_type"],  # type: ignore[arg-type]
+                    policy_general=meta["policy"],  # type: ignore[arg-type]
+                    has_mutual_peering=self._mutual_peering(asn, peer_asn),
+                )
+        else:
+            meta = ground_truth.as_metadata(asn)
+            fact = PeeringDBFact(
+                asn=asn,
+                name=str(meta["name"]),
+                org_id=meta["org_id"],  # type: ignore[arg-type]
+                info_type=meta["info_type"],  # type: ignore[arg-type]
+                policy_general=meta["policy"],  # type: ignore[arg-type]
+                has_mutual_peering=self._mutual_peering(asn, peer_asn),
+            )
+
+        if self.noise_rate > 0.0 and self._rng is not None:
+            if self._rng.random() < self.noise_rate:
+                # Telemetry degradation: simulate missing PeeringDB record / unlisted ASN
+                return PeeringDBFact(
+                    asn=asn,
+                    name=fact.name,
+                    org_id=fact.org_id,
+                    info_type=None,
+                    policy_general=None,
+                    has_mutual_peering=False,
+                )
+        return fact
 
     # Convenience alias matching the proposal tool signature
     # ``query_peeringdb(asn_a, asn_b)``.

@@ -18,19 +18,28 @@ from __future__ import annotations
 
 from typing import List
 
+import numpy as np
 import pytest
 
 from cnet_engine.embeddings.gao_rexford import (
     CUSTOMER,
     PEER,
     PROVIDER,
+    REL_C2P,
+    REL_P2C,
+    REL_P2P,
     TIER_RANK,
+    ASRelationshipGraph,
     gao_rexford_nonconformity,
     hierarchy_inversion,
     infer_tier,
     tier_map_from_metadata,
     tier_rank,
     valley_free_violation,
+)
+from cnet_engine.conformal import (
+    AdaptiveConformalCalibrator,
+    QuarantinedAdaptiveConformalCalibrator,
 )
 
 from cnet_engine.drift import (
@@ -146,16 +155,16 @@ class TestHierarchyInversion:
 
 
 class TestValleyFreeViolation:
-    def test_single_valley_customer_transit_is_allowed(self):
-        # provider -> customer -> provider: one valley, legitimate transit
-        assert valley_free_violation(["provider", "customer", "provider"]) == 0.0
+    def test_single_valley_customer_transit_is_violation(self):
+        # provider -> customer -> provider: one valley, illegal route leak (RFC 7908)
+        assert valley_free_violation(["provider", "customer", "provider"]) == 1.0
 
-    def test_single_valley_up_down_up(self):
-        # customer -> provider -> customer (ranks 0,2,0): one valley
+    def test_single_peak_up_down_is_valley_free(self):
+        # customer -> provider -> customer (ranks 0,2,0): one peak, valid valley-free path
         assert valley_free_violation(["customer", "provider", "customer"]) == 0.0
 
-    def test_single_valley_with_mid_tier(self):
-        # customer -> provider -> peer -> customer (ranks 0,2,1,0): one valley
+    def test_peak_with_mid_tier_is_valley_free(self):
+        # customer -> provider -> peer -> customer (ranks 0,2,1,0): valid valley-free path
         assert valley_free_violation(
             ["customer", "provider", "peer", "customer"]
         ) == 0.0
@@ -185,10 +194,69 @@ class TestValleyFreeViolation:
         assert valley_free_violation(["customer"]) == 0.0
 
     def test_equal_tiers_do_not_break_direction_chain(self):
-        # ranks 2,2,0,0,1: one descent then one ascent -> one valley
+        # ranks 2,2,0,0,1: descent (2->0) followed by ascent (0->1) -> valley violation
         assert valley_free_violation(
             ["provider", "provider", "customer", "customer", "peer"]
-        ) == 0.0
+        ) == 1.0
+
+
+class TestASRelationshipGraph:
+    def test_caida_parsing(self):
+        graph = ASRelationshipGraph()
+        assert graph.parse_caida_line("3356|65001|-1|bgp")
+        assert graph.parse_caida_line("15169|20940|0|bgp")
+        assert not graph.parse_caida_line("# comment")
+        assert not graph.parse_caida_line("")
+
+        # 3356 is provider of 65001 (rel=-1)
+        assert graph.get_relationship(3356, 65001) == REL_P2C
+        assert graph.get_relationship(65001, 3356) == REL_C2P
+        # 15169 and 20940 are peers (rel=0)
+        assert graph.get_relationship(15169, 20940) == REL_P2P
+        assert graph.get_relationship(20940, 15169) == REL_P2P
+        # Unknown pair
+        assert graph.get_relationship(1, 2) == 99
+
+    def test_valley_free_hill(self):
+        graph = ASRelationshipGraph()
+        # 65001 -> 3356 is c2p (+1), 3356 -> 65002 is p2c (-1)
+        graph.add_relationship(3356, 65001, REL_P2C)
+        graph.add_relationship(3356, 65002, REL_P2C)
+
+        assert graph.is_valley_free([65001, 3356, 65002])
+
+    def test_valley_free_hill_with_peer(self):
+        graph = ASRelationshipGraph()
+        # 65001 (c2p) -> 3356 (p2p) -> 2914 (p2c) -> 65002
+        graph.add_relationship(3356, 65001, REL_P2C)
+        graph.add_relationship(3356, 2914, REL_P2P)
+        graph.add_relationship(2914, 65002, REL_P2C)
+
+        assert graph.is_valley_free([65001, 3356, 2914, 65002])
+
+    def test_route_leak_valley_detected(self):
+        graph = ASRelationshipGraph()
+        # 3356 -> 65001 is p2c (-1); 65001 -> 174 is c2p (+1).
+        # Customer 65001 transits between two providers 3356 and 174!
+        graph.add_relationship(3356, 65001, REL_P2C)
+        graph.add_relationship(174, 65001, REL_P2C)
+
+        assert not graph.is_valley_free([3356, 65001, 174])
+
+    def test_multiple_peer_links_violation(self):
+        graph = ASRelationshipGraph()
+        graph.add_relationship(15169, 20940, REL_P2P)
+        graph.add_relationship(20940, 2914, REL_P2P)
+
+        assert not graph.is_valley_free([15169, 20940, 2914])
+
+    def test_peer_link_after_descent_violation(self):
+        graph = ASRelationshipGraph()
+        # 3356 (p2c) -> 65001 (p2p) -> 65002
+        graph.add_relationship(3356, 65001, REL_P2C)
+        graph.add_relationship(65001, 65002, REL_P2P)
+
+        assert not graph.is_valley_free([3356, 65001, 65002])
 
 
 # ---------------------------------------------------------------------- #
@@ -327,3 +395,70 @@ class TestDriftEvaluation:
         assert len(report["aci"]) == 2
         assert len(report["static"]) == 2
         assert 0.0 <= report["aci_max_fdr"] <= 1.0
+
+
+# ---------------------------------------------------------------------- #
+# Quarantined Adaptive Conformal Inference (Q-ACI)
+# ---------------------------------------------------------------------- #
+
+
+class TestQuarantinedACI:
+    def test_benign_scores_warmup_populates_null_window(self):
+        calibrator = QuarantinedAdaptiveConformalCalibrator(target_alpha=0.05, window_size=100)
+        rng = np.random.default_rng(123)
+        benign_scores = rng.uniform(0.1, 0.2, size=30)
+        calibrator.warmup(benign_scores)
+        # Null window holds all benign scores, none quarantined
+        assert len(calibrator) == 30
+        assert calibrator.quarantined_count == 0
+        assert calibrator.total_quarantined == 0
+
+    def test_sustained_attack_anomaly_masking_defense(self):
+        """
+        Demonstrate that under a sustained attack burst:
+        1. Standard ACI (quarantine=False) appends outliers (S_t=10.0) into W_t,
+           inflating q_t to 10.0, causing subsequent attack steps to be masked (err_t=0).
+        2. Quarantined ACI (quarantine=True) isolates outliers into W_quarantine,
+           keeping W_t pure (q_t remains ~0.5), achieving 100% detection rate.
+        """
+        rng = np.random.default_rng(42)
+        benign_warmup = rng.uniform(0.1, 0.5, size=100)
+
+        standard_aci = AdaptiveConformalCalibrator(target_alpha=0.05, window_size=50, quarantine=False)
+        quarantined_aci = QuarantinedAdaptiveConformalCalibrator(target_alpha=0.05, window_size=50)
+
+        standard_aci.warmup(benign_warmup)
+        quarantined_aci.warmup(benign_warmup)
+
+        # Initial thresholds are both identical and reasonable (< 0.55)
+        assert standard_aci._quantile() == pytest.approx(quarantined_aci._quantile())
+        assert standard_aci._quantile() < 0.6
+
+        # Inject a sustained 60-step burst of attack scores (S_t = 10.0)
+        standard_detections = 0
+        quarantined_detections = 0
+
+        for _ in range(60):
+            s_attack = 10.0
+            res_std = standard_aci.step(s_attack)
+            res_q = quarantined_aci.step(s_attack)
+
+            if res_std["err_t"] == 1:
+                standard_detections += 1
+            if res_q["err_t"] == 1:
+                quarantined_detections += 1
+
+        # In standard ACI, attack scores displace benign scores in W_t.
+        # Once W_t is saturated with 10.0, quantile q_t becomes 10.0, and S_t > q_t is FALSE!
+        # Thus standard ACI suffers severe anomaly masking.
+        assert standard_detections < 60
+        assert standard_aci._quantile() == pytest.approx(10.0)
+
+        # In Quarantined ACI, every attack score is shunted to quarantine!
+        # Null window W_t remains pristine (q_t < 0.6), achieving 100% detection (60/60).
+        assert quarantined_detections == 60
+        assert quarantined_aci.total_quarantined == 60
+        assert quarantined_aci.quarantined_count == 50  # buffer maxlen is window_size (50)
+        assert quarantined_aci._quantile() < 0.6
+        assert len(quarantined_aci.quarantine_window) == 50
+

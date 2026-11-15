@@ -1,17 +1,21 @@
 """
 Gao-Rexford commercial-hierarchy & valley-freeness primitives for CNet.
 
-The BGP design philosophy (Gao & Rexford, 2000) organizes the Internet into a
-*customer / peer / provider* hierarchy and prescribes **valley-free** path
-topologies: along a valid AS-PATH the tier sequence may descend (provider ->
-customer) and then ascend (customer -> provider) at most once, producing a
-single "valley". A **route leak** is a valley-free violation in which a
-lower-tier AS (a *customer* or *peer*) re-originates or over-shares a
-*provider's* prefix, i.e. the announced origin's hierarchy tier is at or below
-the authorized origin's tier while the two ASes differ. Benign traffic
-engineering (routine prepending, planned maintenance, IXP path changes) keeps
-the authorized origin as the origin and stays valley-free, so it does not
-violate the hierarchy.
+The BGP design philosophy (Gao & Rexford, 2000; Gao, 2001) organizes the
+Internet into a *customer / peer / provider* hierarchy and prescribes
+**valley-free** path topologies: along a valid AS-PATH the tier sequence
+may ascend through customer-to-provider links, traverse at most one peer-to-peer
+link at the top of the path, and then descend through provider-to-customer links.
+A descent (provider -> customer) followed by an ascent (customer -> provider)
+produces a "valley", which represents an illegal customer transit route leak
+(RFC 7908). In a valley-free path, the number of valleys must be **zero**.
+
+A **route leak** is a valley-free violation in which a lower-tier AS (a *customer*
+or *peer*) re-originates or over-shares a *provider's* prefix, i.e. the announced
+origin's hierarchy tier is at or below the authorized origin's tier while the
+two ASes differ. Benign traffic engineering (routine prepending, planned
+maintenance, IXP path changes) keeps the authorized origin as the origin and
+stays valley-free, so it does not violate the hierarchy.
 
 This module is pure and deterministic (no I/O, no numpy) so it can be folded
 into the AS embedding space by :mod:`cnet_engine.embeddings.as_embedder` and
@@ -24,7 +28,7 @@ a hierarchy inversion (a customer-transit leak).
 
 from __future__ import annotations
 
-from typing import Callable, Iterable, Mapping, Optional
+from typing import Callable, Iterable, Mapping, Optional, Sequence
 
 # Canonical Gao-Rexford tiers, ordered low -> high.
 CUSTOMER = "customer"
@@ -34,6 +38,13 @@ PROVIDER = "provider"
 TIER_ORDER = {CUSTOMER: 0, PEER: 1, PROVIDER: 2}
 TIER_RANK = TIER_ORDER  # alias
 HIERARCHY_ORDER = [CUSTOMER, PEER, PROVIDER]
+
+# CAIDA AS-relationship edge types (serial-2 format: provider|customer|-1)
+REL_P2C = -1  # provider-to-customer (u is provider of v)
+REL_C2P = 1   # customer-to-provider (u is customer of v)
+REL_P2P = 0   # peer-to-peer (u and v are mutual settlement-free peers)
+REL_S2S = 2   # sibling-to-sibling (mutual transit)
+REL_UNKNOWN = 99
 
 # PeeringDB ``info_type`` values that place an AS in the provider/transit tier.
 _PROVIDER_INFO_TYPES = {"nsp", "registry", "isp", "transit"}
@@ -117,13 +128,16 @@ def valley_free_violation(
     """
     **Valley-freeness violation indicator** in ``{0, 1}``.
 
-    In the Gao-Rexford hierarchy a path is **valley-free** if its tier sequence
-    (read from the AS to the origin) has *at most one* "valley": a descent to a
-    lower tier immediately followed by an ascent to a higher one. One valley
-    (e.g. ``provider -> customer -> provider``) is legitimate customer transit.
-    Two or more valleys (e.g. ``customer -> provider -> customer -> provider``)
-    indicate an illegal transit arrangement and return ``1.0``; a single-valley
-    or monotone path returns ``0.0``.
+    In the Gao-Rexford commercial hierarchy (Gao 2001, RFC 7908), an AS path is
+    **valley-free** if and only if it contains *no valleys*.
+    Along a valid AS-PATH, the tier sequence may ascend (customer -> provider),
+    traverse at most one peer link, and then descend (provider -> customer).
+    A descent (provider -> customer) followed by an ascent (customer -> provider)
+    produces a "valley" shape, representing an illegal customer transit route leak
+    (e.g. ``provider -> customer -> provider``).
+
+    Returns ``1.0`` if any valley is detected (``valleys >= 1``), or ``0.0``
+    if the path is strictly valley-free (``valleys == 0``).
     """
     seq = [tier_rank(t) for t in path_tiers]
     if len(seq) < 3:
@@ -138,13 +152,12 @@ def valley_free_violation(
         else:
             direction = 0
         # a valley is a descent immediately followed by an ascent in the
-        # non-zero direction subsequence (equal tiers are skipped); keep
-        # ``prev_dir`` on the last ascent so a later valley is also counted.
+        # non-zero direction subsequence (equal tiers are skipped)
         if prev_dir == 1 and direction == -1:
             valleys += 1
         if direction != 0:
             prev_dir = direction
-    return 1.0 if valleys > 1 else 0.0
+    return 1.0 if valleys >= 1 else 0.0
 
 
 def gao_rexford_nonconformity(
@@ -167,8 +180,8 @@ def gao_rexford_nonconformity(
     * **origin re-hierarchy inversion** (``inv_weight``): the announced origin's
       tier is at or below the authorized owner's tier (customer/peer claiming a
       provider's prefix);
-    * **path valley-free violation** (``valley_weight``): the AS-path itself has
-      more than one valley.
+    * **path valley-free violation** (``valley_weight``): the AS-path contains
+      one or more valleys (``valleys >= 1``).
 
     The three weights sum to ``1.0`` by default, so the composite is bounded in
     ``[0, 1]`` and directly comparable across regimes. A legitimate
@@ -235,3 +248,99 @@ def build_registry_tier_resolver():
 
     return _tier
 
+
+class ASRelationshipGraph:
+    """AS relationship graph supporting CAIDA serial-2 format and valley-free checks.
+
+    Standard CAIDA as-rel2 format (RFC 7908 / Gao 2001):
+      <provider-as>|<customer-as>|-1|<source>  (provider-to-customer)
+      <peer-as>|<peer-as>|0|<source>          (peer-to-peer)
+    """
+
+    def __init__(self) -> None:
+        self._relationships: dict[tuple[int, int], int] = {}
+
+    def add_relationship(self, asn1: int, asn2: int, rel: int) -> None:
+        """Add directed relationship edge between asn1 and asn2.
+
+        If rel == -1 (p2c): asn1 is provider to asn2; asn2 is customer to asn1 (+1).
+        If rel == 1 (c2p): asn1 is customer to asn2; asn2 is provider to asn1 (-1).
+        If rel == 0 (p2p): asn1 and asn2 are mutual peers.
+        """
+        u = int(asn1)
+        v = int(asn2)
+        if rel == REL_P2C:
+            self._relationships[(u, v)] = REL_P2C
+            self._relationships[(v, u)] = REL_C2P
+        elif rel == REL_C2P:
+            self._relationships[(u, v)] = REL_C2P
+            self._relationships[(v, u)] = REL_P2C
+        elif rel == REL_P2P:
+            self._relationships[(u, v)] = REL_P2P
+            self._relationships[(v, u)] = REL_P2P
+        elif rel == REL_S2S:
+            self._relationships[(u, v)] = REL_S2S
+            self._relationships[(v, u)] = REL_S2S
+
+    def get_relationship(self, u: int, v: int) -> int:
+        """Get relationship from u to v: REL_P2C (-1), REL_C2P (+1), REL_P2P (0), or REL_UNKNOWN (99)."""
+        return self._relationships.get((int(u), int(v)), REL_UNKNOWN)
+
+    def parse_caida_line(self, line: str) -> bool:
+        """Parse one line of CAIDA serial-2 dataset: ``<asn1>|<asn2>|<rel>[|<source>]``."""
+        line = line.strip()
+        if not line or line.startswith("#"):
+            return False
+        parts = line.split("|")
+        if len(parts) < 3:
+            return False
+        try:
+            u, v, rel = int(parts[0]), int(parts[1]), int(parts[2])
+            self.add_relationship(u, v, rel)
+            return True
+        except ValueError:
+            return False
+
+    def is_valley_free(self, path: Sequence[int]) -> bool:
+        """Check if an AS-PATH sequence [u_1, u_2, ..., u_n] satisfies Gao (2001) valley-freeness.
+
+        A path is valley-free iff it consists of:
+          1. Zero or more customer-to-provider (c2p) or sibling links
+          2. At most one peer-to-peer (p2p) link
+          3. Zero or more provider-to-customer (p2c) or sibling links
+
+        Any c2p or p2p link occurring after a p2c link, or any c2p link after a p2p link,
+        or multiple p2p links constitutes an illegal route leak.
+        """
+        if len(path) < 3:
+            return True
+
+        # State tracking path phase:
+        # Phase 0: ascending (c2p links)
+        # Phase 1: peak peer-to-peer link traversed
+        # Phase 2: descending (p2c links)
+        phase = 0
+        p2p_count = 0
+
+        for i in range(len(path) - 1):
+            u = int(path[i])
+            v = int(path[i + 1])
+            rel = self.get_relationship(u, v)
+
+            if rel == REL_UNKNOWN or rel == REL_S2S:
+                continue
+
+            if rel == REL_C2P:
+                if phase > 0:
+                    # Ascent after peer link or descent is a valley violation!
+                    return False
+            elif rel == REL_P2P:
+                p2p_count += 1
+                if p2p_count > 1 or phase > 1:
+                    # Multiple peer links or peer link after descent is a violation!
+                    return False
+                phase = 1
+            elif rel == REL_P2C:
+                phase = 2
+
+        return True

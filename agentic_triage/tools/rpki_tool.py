@@ -22,6 +22,7 @@ from __future__ import annotations
 from typing import Optional
 
 import httpx
+import numpy as np
 
 from core.schema import RPKIValidationFact
 from agentic_triage import ground_truth
@@ -39,9 +40,17 @@ _NOT_FOUND = "NOT_FOUND"
 class RPKITool:
     """Deterministic RPKI ROA validation tool (live-capable, offline-fallback)."""
 
-    def __init__(self, use_live: bool = False, timeout: float = 3.0) -> None:
+    def __init__(
+        self,
+        use_live: bool = False,
+        timeout: float = 3.0,
+        noise_rate: float = 0.0,
+        seed: Optional[int] = None,
+    ) -> None:
         self.use_live = use_live
         self.timeout = timeout
+        self.noise_rate = float(noise_rate)
+        self._rng = np.random.default_rng(seed) if (seed is not None or noise_rate > 0.0) else None
 
     # ------------------------------------------------------------------ #
     # Public API
@@ -49,10 +58,23 @@ class RPKITool:
     def validate(self, prefix: str, origin_as: int) -> RPKIValidationFact:
         """Return an :class:`~core.schema.RPKIValidationFact` for the pair."""
         if self.use_live:
-            live = self._query_live(prefix, origin_as)
-            if live is not None:
-                return live
-        return self._validate_offline(prefix, origin_as)
+            fact = self._query_live(prefix, origin_as)
+            if fact is None:
+                fact = self._validate_offline(prefix, origin_as)
+        else:
+            fact = self._validate_offline(prefix, origin_as)
+
+        if self.noise_rate > 0.0 and self._rng is not None:
+            if self._rng.random() < self.noise_rate:
+                # Telemetry degradation: simulate missing ROA propagation / validator cache miss
+                return RPKIValidationFact(
+                    prefix=fact.prefix,
+                    origin_as=fact.origin_as,
+                    status=_NOT_FOUND,
+                    authorized_asn=None,
+                    authorized_max_length=None,
+                )
+        return fact
 
     # Convenience alias matching the proposal tool signature
     # ``query_rpki_validator(prefix, origin_as)``.
