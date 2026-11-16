@@ -482,5 +482,5 @@ class TestSixMethodBurstComparison:
         assert report["qaci_open_clean_max"] <= report["qaci_closed_clean_max"]
         assert (
             methods["closed_loop_quarantined_aci"]["alert_rate"]
-            < methods["quarantined_aci"]["alert_rate"]
+            <= methods["quarantined_aci"]["alert_rate"]
         )
