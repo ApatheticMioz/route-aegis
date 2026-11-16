@@ -28,20 +28,28 @@
           "description": "Uplink to Upstream ISP2 (AS65020)"
         },
         {
+          "name": "HundredGigE0/0/0/2",
+          "ip": "192.0.2.65/26",
+          "subnet": "192.0.2.64/26",
+          "peer_ip": null,
+          "peer_asn": null,
+          "description": "On-net enterprise LAN (OSPF)"
+        },
+        {
+          "name": "HundredGigE0/0/0/3",
+          "ip": "198.51.100.253/30",
+          "subnet": "198.51.100.252/30",
+          "peer_ip": "198.51.100.254",
+          "peer_asn": 65100,
+          "description": "Customer/transit link to Tier-2 Transit (AS65100)"
+        },
+        {
           "name": "Loopback0",
-          "ip": "6.65001.1.1/32",
-          "subnet": "6.65001.1.1/32",
+          "ip": "10.255.1.1/32",
+          "subnet": "10.255.1.1/32",
           "peer_ip": null,
           "peer_asn": null,
           "description": "BGP router-id / loopback"
-        },
-        {
-          "name": "MGMT0",
-          "ip": "10.1.1.10/24",
-          "subnet": "10.1.1.0/24",
-          "peer_ip": null,
-          "peer_asn": null,
-          "description": "NOC management plane"
         }
       ],
       "subnets": {
@@ -52,14 +60,26 @@
         ],
         "point_to_point": [
           "203.0.113.0/30",
-          "198.51.100.0/30"
-        ],
-        "mgmt": ["10.1.1.0/24"]
+          "198.51.100.0/30",
+          "198.51.100.252/30"
+        ]
       },
       "bgp": {
-        "neighbor_asns": [65010, 65020],
-        "route_maps": ["RM-IN-ISP1", "RM-IN-ISP2", "RM-OUT-ISP1", "RM-OUT-ISP2"],
-        "prefix_lists": ["PL-ONNET-EXPORT", "PL-DEFAULT-DENY", "PL-VICTIM-GUARD"],
+        "neighbor_asns": [65010, 65020, 65100],
+        "route_policies": [
+          "RP-IN-ISP1",
+          "RP-IN-ISP2",
+          "RP-IN-TRANSIT65100",
+          "RP-OUT-ISP1",
+          "RP-OUT-ISP2",
+          "RP-OUT-TRANSIT65100"
+        ],
+        "prefix_sets": [
+          "PS-ONNET-EXPORT",
+          "PS-VICTIM-GUARD",
+          "PS-BOGON-DENY"
+        ],
+        "as_path_sets": ["AS-OWN-LOOP", "AS-REENTRY-LOOP"],
         "community_sets": ["CS-ONNET-EXPORT", "CS-STD"]
       }
     },
@@ -75,7 +95,7 @@
           "name": "ge-0/0/0",
           "ip": "203.0.113.3/30",
           "subnet": "203.0.113.0/30",
-          "peer_ip": "203.0.113.2",
+          "peer_ip": "203.0.113.1",
           "peer_asn": 65010,
           "description": "Transit uplink -- AS65010 (ISP1)"
         },
@@ -83,15 +103,15 @@
           "name": "ge-0/0/1",
           "ip": "198.51.100.3/30",
           "subnet": "198.51.100.0/30",
-          "peer_ip": "198.51.100.2",
+          "peer_ip": "198.51.100.1",
           "peer_asn": 65020,
           "description": "Transit uplink -- AS65020 (ISP2)"
         },
         {
           "name": "ge-0/0/2",
-          "ip": "203.0.113.113/30",
-          "subnet": "203.0.113.112/30",
-          "peer_ip": "203.0.113.112",
+          "ip": "192.0.2.41/30",
+          "subnet": "192.0.2.40/30",
+          "peer_ip": "192.0.2.42",
           "peer_asn": 65200,
           "description": "Settlement-free peer (IXP)"
         },
@@ -113,8 +133,8 @@
         },
         {
           "name": "lo0",
-          "ip": "6.65100.1.1/32",
-          "subnet": "6.65100.1.1/32",
+          "ip": "10.255.100.1/32",
+          "subnet": "10.255.100.1/32",
           "peer_ip": null,
           "peer_asn": null,
           "description": "BGP router-id / loopback"
@@ -129,7 +149,7 @@
         "point_to_point": [
           "203.0.113.0/30",
           "198.51.100.0/30",
-          "203.0.113.112/30",
+          "192.0.2.40/30",
           "198.51.100.252/30",
           "192.0.2.0/30"
         ]
@@ -155,7 +175,8 @@
       "name": "Enterprise Edge (customer)",
       "peers": {
         "65010": {"relation": "customer-provider", "link": "203.0.113.0/30"},
-        "65020": {"relation": "customer-provider", "link": "198.51.100.0/30"}
+        "65020": {"relation": "customer-provider", "link": "198.51.100.0/30"},
+        "65100": {"relation": "customer-provider", "link": "198.51.100.252/30"}
       }
     },
     "65100": {
@@ -163,7 +184,7 @@
       "peers": {
         "65010": {"relation": "customer-provider", "link": "203.0.113.0/30"},
         "65020": {"relation": "customer-provider", "link": "198.51.100.0/30"},
-        "65200": {"relation": "peer", "link": "203.0.113.112/30"},
+        "65200": {"relation": "peer", "link": "192.0.2.40/30"},
         "65001": {"relation": "provider-customer", "link": "198.51.100.252/30"},
         "65300": {"relation": "provider-customer", "link": "192.0.2.0/30"}
       }
@@ -185,7 +206,7 @@
     "65200": {
       "name": "Settlement-Free Peer (IXP)",
       "peers": {
-        "65100": {"relation": "peer", "link": "203.0.113.112/30"}
+        "65100": {"relation": "peer", "link": "192.0.2.40/30"}
       }
     },
     "65300": {

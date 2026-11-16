@@ -1,0 +1,1118 @@
+[
+  {
+    "prefix": "13.107.42.0/24",
+    "max_length": 24,
+    "asn": 8075,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "131.107.0.0/16",
+    "max_length": 16,
+    "asn": 8075,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "142.250.64.0/18",
+    "max_length": 18,
+    "asn": 15169,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "157.240.0.0/17",
+    "max_length": 17,
+    "asn": 32934,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "162.158.0.0/15",
+    "max_length": 15,
+    "asn": 13335,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "172.64.32.0/20",
+    "max_length": 21,
+    "asn": 13335,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "172.67.0.0/16",
+    "max_length": 16,
+    "asn": 13335,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "172.87.32.0/20",
+    "max_length": 20,
+    "asn": 16509,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "185.125.178.0/24",
+    "max_length": 24,
+    "asn": 2611,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "185.199.108.0/22",
+    "max_length": 22,
+    "asn": 54113,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "193.0.0.0/19",
+    "max_length": 19,
+    "asn": 3269,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "193.190.0.0/15",
+    "max_length": 15,
+    "asn": 2611,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "195.208.56.0/22",
+    "max_length": 22,
+    "asn": 48444,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "198.153.12.0/24",
+    "max_length": 24,
+    "asn": 4637,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "202.152.0.0/20",
+    "max_length": 20,
+    "asn": 7922,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "206.157.80.0/21",
+    "max_length": 21,
+    "asn": 2611,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "206.223.112.0/20",
+    "max_length": 20,
+    "asn": 39146,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "208.65.152.0/22",
+    "max_length": 22,
+    "asn": 15169,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "209.85.128.0/17",
+    "max_length": 17,
+    "asn": 15169,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.0.0.0/22",
+    "max_length": 22,
+    "asn": 4670,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.0.100.0/22",
+    "max_length": 22,
+    "asn": 2647,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.0.104.0/22",
+    "max_length": 22,
+    "asn": 5400,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.0.108.0/22",
+    "max_length": 22,
+    "asn": 807,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.0.112.0/22",
+    "max_length": 22,
+    "asn": 1706,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.0.116.0/22",
+    "max_length": 22,
+    "asn": 264,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.0.120.0/22",
+    "max_length": 22,
+    "asn": 210,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.0.136.0/22",
+    "max_length": 22,
+    "asn": 31,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.0.140.0/22",
+    "max_length": 22,
+    "asn": 1288,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.0.144.0/22",
+    "max_length": 22,
+    "asn": 924,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.0.148.0/22",
+    "max_length": 22,
+    "asn": 3605,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.0.152.0/22",
+    "max_length": 22,
+    "asn": 3130,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.0.156.0/22",
+    "max_length": 22,
+    "asn": 59,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.0.16.0/22",
+    "max_length": 22,
+    "asn": 4,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.0.160.0/22",
+    "max_length": 22,
+    "asn": 1065,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.0.176.0/21",
+    "max_length": 21,
+    "asn": 1827,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.0.184.0/22",
+    "max_length": 22,
+    "asn": 1080,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.0.188.0/22",
+    "max_length": 22,
+    "asn": 1045,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.0.192.0/22",
+    "max_length": 22,
+    "asn": 600,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.0.20.0/22",
+    "max_length": 22,
+    "asn": 3300,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.0.208.0/21",
+    "max_length": 21,
+    "asn": 34,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.0.216.0/24",
+    "max_length": 24,
+    "asn": 2854,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.0.220.0/22",
+    "max_length": 22,
+    "asn": 1777,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.0.224.0/24",
+    "max_length": 24,
+    "asn": 2611,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.0.232.0/21",
+    "max_length": 21,
+    "asn": 1406,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.0.24.0/22",
+    "max_length": 22,
+    "asn": 1041,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.0.240.0/22",
+    "max_length": 22,
+    "asn": 1640,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.0.244.0/24",
+    "max_length": 24,
+    "asn": 2597,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.0.248.0/21",
+    "max_length": 21,
+    "asn": 2488,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.0.28.0/22",
+    "max_length": 22,
+    "asn": 1617,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.0.32.0/22",
+    "max_length": 22,
+    "asn": 3371,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.0.36.0/22",
+    "max_length": 22,
+    "asn": 173,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.0.40.0/22",
+    "max_length": 22,
+    "asn": 857,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.0.56.0/22",
+    "max_length": 22,
+    "asn": 1746,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.0.60.0/22",
+    "max_length": 22,
+    "asn": 1421,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.0.64.0/22",
+    "max_length": 22,
+    "asn": 2860,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.0.68.0/22",
+    "max_length": 22,
+    "asn": 2381,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.0.72.0/22",
+    "max_length": 22,
+    "asn": 4725,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.0.76.0/22",
+    "max_length": 22,
+    "asn": 931,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.0.80.0/22",
+    "max_length": 22,
+    "asn": 5495,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.0.96.0/22",
+    "max_length": 22,
+    "asn": 2114,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.1.104.0/21",
+    "max_length": 21,
+    "asn": 4901,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.1.112.0/24",
+    "max_length": 24,
+    "asn": 4862,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.1.120.0/21",
+    "max_length": 21,
+    "asn": 766,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.1.128.0/21",
+    "max_length": 21,
+    "asn": 3262,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.1.136.0/21",
+    "max_length": 21,
+    "asn": 2830,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.1.144.0/21",
+    "max_length": 21,
+    "asn": 1610,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.1.16.0/24",
+    "max_length": 24,
+    "asn": 249,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.1.160.0/21",
+    "max_length": 21,
+    "asn": 1448,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.1.168.0/24",
+    "max_length": 24,
+    "asn": 1380,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.1.176.0/21",
+    "max_length": 21,
+    "asn": 46,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.1.184.0/22",
+    "max_length": 22,
+    "asn": 954,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.1.200.0/22",
+    "max_length": 22,
+    "asn": 4812,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.1.204.0/22",
+    "max_length": 22,
+    "asn": 896,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.1.208.0/24",
+    "max_length": 24,
+    "asn": 20,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.1.216.0/21",
+    "max_length": 21,
+    "asn": 2121,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.1.232.0/24",
+    "max_length": 24,
+    "asn": 3755,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.1.236.0/22",
+    "max_length": 22,
+    "asn": 2501,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.1.24.0/21",
+    "max_length": 21,
+    "asn": 4809,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.1.240.0/22",
+    "max_length": 22,
+    "asn": 101,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.1.248.0/21",
+    "max_length": 21,
+    "asn": 2682,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.1.32.0/22",
+    "max_length": 22,
+    "asn": 1004,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.1.48.0/21",
+    "max_length": 21,
+    "asn": 3920,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.1.56.0/21",
+    "max_length": 21,
+    "asn": 1415,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.1.64.0/22",
+    "max_length": 22,
+    "asn": 572,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.1.72.0/21",
+    "max_length": 21,
+    "asn": 1742,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.1.8.0/21",
+    "max_length": 21,
+    "asn": 1930,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.1.88.0/21",
+    "max_length": 21,
+    "asn": 4226,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.1.96.0/24",
+    "max_length": 24,
+    "asn": 5391,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.2.1.0/24",
+    "max_length": 24,
+    "asn": 3477,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.2.100.0/22",
+    "max_length": 22,
+    "asn": 812,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.2.104.0/24",
+    "max_length": 24,
+    "asn": 5413,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.2.105.0/24",
+    "max_length": 24,
+    "asn": 1447,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.2.120.0/24",
+    "max_length": 24,
+    "asn": 1070,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.2.121.0/24",
+    "max_length": 24,
+    "asn": 546,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.2.128.0/21",
+    "max_length": 21,
+    "asn": 63,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.2.136.0/21",
+    "max_length": 21,
+    "asn": 1432,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.2.148.0/22",
+    "max_length": 22,
+    "asn": 38,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.2.152.0/24",
+    "max_length": 24,
+    "asn": 2609,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.2.153.0/24",
+    "max_length": 24,
+    "asn": 1922,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.2.154.0/24",
+    "max_length": 24,
+    "asn": 127,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.2.16.0/21",
+    "max_length": 21,
+    "asn": 4621,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.2.160.0/21",
+    "max_length": 21,
+    "asn": 961,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.2.168.0/24",
+    "max_length": 24,
+    "asn": 1996,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.2.169.0/24",
+    "max_length": 24,
+    "asn": 805,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.2.170.0/24",
+    "max_length": 24,
+    "asn": 2021,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.2.176.0/21",
+    "max_length": 21,
+    "asn": 1043,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.2.184.0/22",
+    "max_length": 22,
+    "asn": 4857,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.2.188.0/22",
+    "max_length": 22,
+    "asn": 3267,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.2.192.0/22",
+    "max_length": 22,
+    "asn": 3128,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.2.200.0/21",
+    "max_length": 21,
+    "asn": 3342,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.2.208.0/22",
+    "max_length": 22,
+    "asn": 3169,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.2.212.0/24",
+    "max_length": 24,
+    "asn": 2711,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.2.216.0/22",
+    "max_length": 22,
+    "asn": 4842,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.2.232.0/21",
+    "max_length": 21,
+    "asn": 2280,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.2.240.0/21",
+    "max_length": 21,
+    "asn": 3238,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.2.248.0/22",
+    "max_length": 22,
+    "asn": 205,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.2.252.0/22",
+    "max_length": 22,
+    "asn": 3663,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.2.32.0/22",
+    "max_length": 22,
+    "asn": 3685,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.2.36.0/24",
+    "max_length": 24,
+    "asn": 4658,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.2.4.0/22",
+    "max_length": 22,
+    "asn": 3258,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.2.40.0/21",
+    "max_length": 21,
+    "asn": 3221,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.2.48.0/21",
+    "max_length": 21,
+    "asn": 1008,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.2.64.0/21",
+    "max_length": 21,
+    "asn": 1540,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.2.72.0/21",
+    "max_length": 21,
+    "asn": 1342,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.2.8.0/21",
+    "max_length": 21,
+    "asn": 1445,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.2.80.0/22",
+    "max_length": 22,
+    "asn": 1083,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.2.88.0/21",
+    "max_length": 21,
+    "asn": 903,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.2.97.0/24",
+    "max_length": 24,
+    "asn": 4847,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.3.100.0/22",
+    "max_length": 22,
+    "asn": 299,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.3.104.0/22",
+    "max_length": 22,
+    "asn": 2116,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.3.108.0/22",
+    "max_length": 22,
+    "asn": 3209,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.3.112.0/22",
+    "max_length": 22,
+    "asn": 3653,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.3.116.0/22",
+    "max_length": 22,
+    "asn": 557,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.3.120.0/22",
+    "max_length": 22,
+    "asn": 2857,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.3.124.0/22",
+    "max_length": 22,
+    "asn": 1853,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.3.128.0/22",
+    "max_length": 22,
+    "asn": 4007,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.3.132.0/22",
+    "max_length": 22,
+    "asn": 969,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.3.136.0/22",
+    "max_length": 22,
+    "asn": 2274,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.3.140.0/22",
+    "max_length": 22,
+    "asn": 1416,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.3.144.0/22",
+    "max_length": 22,
+    "asn": 1085,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.3.148.0/22",
+    "max_length": 22,
+    "asn": 1120,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.3.152.0/22",
+    "max_length": 22,
+    "asn": 2713,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.3.156.0/22",
+    "max_length": 22,
+    "asn": 1840,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.3.16.0/24",
+    "max_length": 24,
+    "asn": 1757,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.3.160.0/22",
+    "max_length": 22,
+    "asn": 4459,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.3.164.0/22",
+    "max_length": 22,
+    "asn": 1360,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.3.168.0/22",
+    "max_length": 24,
+    "asn": 52,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.3.172.0/22",
+    "max_length": 24,
+    "asn": 85,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.3.176.0/22",
+    "max_length": 24,
+    "asn": 1689,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.3.180.0/22",
+    "max_length": 24,
+    "asn": 1077,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.3.184.0/22",
+    "max_length": 24,
+    "asn": 57,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.3.188.0/22",
+    "max_length": 24,
+    "asn": 5398,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.3.192.0/22",
+    "max_length": 24,
+    "asn": 1631,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.3.196.0/22",
+    "max_length": 24,
+    "asn": 986,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.3.200.0/22",
+    "max_length": 24,
+    "asn": 3855,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.3.204.0/22",
+    "max_length": 24,
+    "asn": 2593,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.3.240.0/22",
+    "max_length": 22,
+    "asn": 65,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.3.244.0/22",
+    "max_length": 22,
+    "asn": 32,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.3.248.0/22",
+    "max_length": 22,
+    "asn": 4540,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.3.252.0/22",
+    "max_length": 22,
+    "asn": 1019,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.3.252.0/22",
+    "max_length": 22,
+    "asn": 3361,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.3.32.0/21",
+    "max_length": 21,
+    "asn": 1258,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.3.4.0/24",
+    "max_length": 24,
+    "asn": 1378,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.3.40.0/21",
+    "max_length": 21,
+    "asn": 1616,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.3.48.0/22",
+    "max_length": 22,
+    "asn": 1438,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.3.5.0/24",
+    "max_length": 24,
+    "asn": 984,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.3.52.0/22",
+    "max_length": 22,
+    "asn": 1147,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.3.56.0/22",
+    "max_length": 22,
+    "asn": 5089,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.3.60.0/22",
+    "max_length": 22,
+    "asn": 947,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.3.64.0/22",
+    "max_length": 22,
+    "asn": 158,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.3.68.0/22",
+    "max_length": 22,
+    "asn": 1422,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.3.72.0/22",
+    "max_length": 22,
+    "asn": 267,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.3.76.0/22",
+    "max_length": 22,
+    "asn": 2515,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.3.8.0/21",
+    "max_length": 21,
+    "asn": 5408,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.3.80.0/22",
+    "max_length": 22,
+    "asn": 1218,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.3.84.0/22",
+    "max_length": 22,
+    "asn": 2011,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "45.3.88.0/22",
+    "max_length": 22,
+    "asn": 1411,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.3.92.0/22",
+    "max_length": 22,
+    "asn": 843,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "45.3.96.0/22",
+    "max_length": 22,
+    "asn": 1650,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.4.0.0/22",
+    "max_length": 22,
+    "asn": 1246,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.4.0.0/22",
+    "max_length": 22,
+    "asn": 3912,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.4.4.0/22",
+    "max_length": 22,
+    "asn": 4648,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "45.4.8.0/22",
+    "max_length": 22,
+    "asn": 206,
+    "trust_anchor": "APNIC"
+  },
+  {
+    "prefix": "52.16.0.0/12",
+    "max_length": 12,
+    "asn": 14618,
+    "trust_anchor": "ARIN"
+  },
+  {
+    "prefix": "64.233.160.0/19",
+    "max_length": 19,
+    "asn": 15169,
+    "trust_anchor": "RIPE"
+  },
+  {
+    "prefix": "74.125.128.0/18",
+    "max_length": 18,
+    "asn": 15169,
+    "trust_anchor": "APNIC"
+  }
+]

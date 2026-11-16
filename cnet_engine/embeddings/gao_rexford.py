@@ -1,237 +1,286 @@
-"""
-Gao-Rexford commercial-hierarchy & valley-freeness primitives for CNet.
+"""Gao-Rexford valley-free AS-path validation grounded in CAIDA AS relationships.
 
-The BGP design philosophy (Gao & Rexford, 2000) organizes the Internet into a
-*customer / peer / provider* hierarchy and prescribes **valley-free** path
-topologies: along a valid AS-PATH the tier sequence may descend (provider ->
-customer) and then ascend (customer -> provider) at most once, producing a
-single "valley". A **route leak** is a valley-free violation in which a
-lower-tier AS (a *customer* or *peer*) re-originates or over-shares a
-*provider's* prefix, i.e. the announced origin's hierarchy tier is at or below
-the authorized origin's tier while the two ASes differ. Benign traffic
-engineering (routine prepending, planned maintenance, IXP path changes) keeps
-the authorized origin as the origin and stays valley-free, so it does not
-violate the hierarchy.
+Implements the formal Gao-Rexford export policy constraint (Gao & Rexford, 2001):
+along BGP route propagation from origin AS (``as_path[-1]``) toward a vantage
+peer (``as_path[0]``), every valid path conforms to the regular pattern::
 
-This module is pure and deterministic (no I/O, no numpy) so it can be folded
-into the AS embedding space by :mod:`cnet_engine.embeddings.as_embedder` and
-the non-conformity scorer, and reused by the multi-epoch drift evaluator.
+    c2p* -> p2p? -> p2c*
 
-Hierarchy levels are small integers: ``customer = 0`` (lowest) < ``peer = 1``
-< ``provider = 2`` (highest). A lower tier announcing a higher tier's prefix is
-a hierarchy inversion (a customer-transit leak).
+with strictly **zero** valley violations permitted. Consecutive duplicate ASNs
+(AS-path prepending) are collapsed prior to edge validation, and missing CAIDA
+edges are tracked separately in ``ValleyFreeReport.unknown_edges`` rather than
+silently masked or coerced into false violations.
 """
 
 from __future__ import annotations
 
-from typing import Callable, Iterable, Mapping, Optional
+import itertools
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
 
-# Canonical Gao-Rexford tiers, ordered low -> high.
+from cnet_engine.telemetry.mrt_reader import (
+    CAIDARelationships,
+    EdgeDirection,
+    collapse_consecutive_prepends,
+)
+
 CUSTOMER = "customer"
 PEER = "peer"
 PROVIDER = "provider"
+UNKNOWN = "unknown"
 
-TIER_ORDER = {CUSTOMER: 0, PEER: 1, PROVIDER: 2}
-TIER_RANK = TIER_ORDER  # alias
-HIERARCHY_ORDER = [CUSTOMER, PEER, PROVIDER]
+TIER_RANK: dict[str, int] = {
+    "tier1": 2,
+    "transit": 1,
+    "stub": 0,
+}
 
-# PeeringDB ``info_type`` values that place an AS in the provider/transit tier.
-_PROVIDER_INFO_TYPES = {"nsp", "registry", "isp", "transit"}
-_PEER_INFO_TYPES = {"ixp", "peering", "content"}  # content/IXP = settlement-free peers
-# PeeringDB ``policy_general`` values that mark an open transit provider.
-_OPEN_POLICIES = {"open"}
-# Network-scale degree thresholds (informational; a coarse role prior).
-HUB_DEGREE = 100.0
-TRANSIT_DEGREE = 10.0
+# Historic settlement-free Tier-1 clique fallback used ONLY when neither a CAIDA
+# relationship graph nor external AS metadata is supplied.
+_FALLBACK_TIER1_ASNS: frozenset[int] = frozenset(
+    {
+        174,
+        209,
+        701,
+        1239,
+        1299,
+        2914,
+        3257,
+        3320,
+        3356,
+        3491,
+        5511,
+        6453,
+        6461,
+        6762,
+        6830,
+        7018,
+        12956,
+    }
+)
 
 
-def infer_tier(
-    info_type: Optional[str] = None,
-    policy_general: Optional[str] = None,
-    degree: Optional[float] = None,
-) -> str:
+@dataclass(frozen=True)
+class ValleyFreeReport:
+    """Structured result of CAIDA-backed Gao-Rexford valley-free validation."""
+
+    is_valley_free: bool
+    valley_count: int
+    unknown_edges: int
+    known_edges: int
+    edge_directions: tuple[EdgeDirection, ...]
+    violation_edges: tuple[tuple[int, int, str], ...]
+
+
+def validate_valley_free(
+    as_path: Sequence[int],
+    caida: CAIDARelationships,
+) -> ValleyFreeReport:
+    """Validate whether *as_path* satisfies strict 0-valley Gao-Rexford propagation.
+
+    Walks route propagation from ``origin`` (``collapsed[-1]``) backward to the
+    collector ``peer`` (``collapsed[0]``), checking every consecutive hop with
+    ``caida.edge_direction(sender_as, receiver_as)``. Any ``p2c -> c2p``,
+    ``p2c -> p2p``, ``p2p -> c2p``, or ``p2p -> p2p`` inflection increments
+    ``valley_count``; ``unknown`` CAIDA edges are counted separately without
+    resetting downhill/lateral state.
     """
-    Infer a Gao-Rexford tier from PeeringDB-style metadata and scale.
+    collapsed = collapse_consecutive_prepends(as_path)
+    if len(collapsed) < 2:
+        return ValleyFreeReport(
+            is_valley_free=True,
+            valley_count=0,
+            unknown_edges=0,
+            known_edges=0,
+            edge_directions=(),
+            violation_edges=(),
+        )
 
-    Precedence: an explicit ``ixp`` / peer info-type wins (settlement-free
-    peer); a transit/NSP/registry info-type or an *open* peering policy marks a
-    provider; everything else (content/enterprise/hosting/unknown, or a
-    non-open policy) is a customer. When no metadata is available the network
-    degree supplies a weak prior (large degree -> provider/transit, tiny ->
-    customer), defaulting to ``customer`` (the conservative, lowest tier).
-    """
-    it = (info_type or "").strip().lower()
-    pol = (policy_general or "").strip().lower()
-    if it in _PEER_INFO_TYPES:
-        return PEER
-    if it in _PROVIDER_INFO_TYPES:
-        return PROVIDER
-    if pol in _OPEN_POLICIES:
-        return PROVIDER
-    if info_type is None and policy_general is None and degree is not None:
-        d = float(degree)
-        if d >= HUB_DEGREE:
-            return PROVIDER
-        if d >= TRANSIT_DEGREE:
-            return PEER
-        return CUSTOMER
-    return CUSTOMER
+    phase = "uphill"  # uphill (c2p*) -> lateral (p2p?) -> downhill (p2c*)
+    last_known_dir = "start"
+    valley_count = 0
+    unknown_edges = 0
+    known_edges = 0
+    directions: list[EdgeDirection] = []
+    violations: list[tuple[int, int, str]] = []
 
+    for idx in range(len(collapsed) - 1, 0, -1):
+        sender = collapsed[idx]
+        receiver = collapsed[idx - 1]
+        direction = caida.edge_direction(sender, receiver)
+        directions.append(direction)
 
-def tier_rank(tier: Optional[str]) -> int:
-    """Numeric rank (0..2) for a tier string; unknown/None maps to ``customer``."""
-    return TIER_RANK.get((tier or "").strip().lower(), TIER_RANK[CUSTOMER])
+        if direction == "unknown":
+            unknown_edges += 1
+            continue
 
+        known_edges += 1
+        if phase == "uphill":
+            if direction == "c2p":
+                phase = "uphill"
+            elif direction == "p2p":
+                phase = "lateral"
+            else:  # p2c
+                phase = "downhill"
+        elif phase == "lateral":
+            if direction == "p2c":
+                phase = "downhill"
+            else:  # p2p->c2p or p2p->p2p
+                valley_count += 1
+                violations.append((sender, receiver, f"{last_known_dir}->{direction}"))
+                phase = "uphill" if direction == "c2p" else "lateral"
+        else:  # downhill
+            if direction == "p2c":
+                phase = "downhill"
+            else:  # p2c->c2p or p2c->p2p
+                valley_count += 1
+                violations.append((sender, receiver, f"{last_known_dir}->{direction}"))
+                phase = "uphill" if direction == "c2p" else "lateral"
 
-def hierarchy_inversion(
-    announced_tier: str,
-    authorized_tier: str,
-    same_as: bool = False,
-) -> float:
-    """
-    Gao-Rexford **origin re-hierarchy non-conformity** in ``[0, 1]``.
+        last_known_dir = direction
 
-    ``0.0`` when the announced origin *is* the authorized origin (a legitimate
-    re-announcement / prepend). When the two ASes differ, the score grows with
-    the tier gap *from* the announced origin *up to* the authorized owner: a
-    ``customer`` (or ``peer``) claiming to originate a ``provider``'s prefix is
-    the canonical valley-free customer-transit leak and scores ``1.0``. An
-    equal-tier foreign origin scores ``0.4`` and a higher-tier origin a
-    ``provider``-owned prefix scores ``0.2``.
-    """
-    if same_as:
-        return 0.0
-    a = tier_rank(announced_tier)
-    z = tier_rank(authorized_tier)
-    if a < z:
-        # lower tier claiming a higher tier's prefix: the leak signature.
-        return 1.0
-    if a == z:
-        return 0.4
-    return 0.2  # higher tier announcing a lower tier's prefix (anomalous but rarer)
-
-
-def valley_free_violation(
-    path_tiers: Iterable[str],
-) -> float:
-    """
-    **Valley-freeness violation indicator** in ``{0, 1}``.
-
-    In the Gao-Rexford hierarchy a path is **valley-free** if its tier sequence
-    (read from the AS to the origin) has *at most one* "valley": a descent to a
-    lower tier immediately followed by an ascent to a higher one. One valley
-    (e.g. ``provider -> customer -> provider``) is legitimate customer transit.
-    Two or more valleys (e.g. ``customer -> provider -> customer -> provider``)
-    indicate an illegal transit arrangement and return ``1.0``; a single-valley
-    or monotone path returns ``0.0``.
-    """
-    seq = [tier_rank(t) for t in path_tiers]
-    if len(seq) < 3:
-        return 0.0
-    valleys = 0
-    prev_dir: Optional[int] = None
-    for i in range(1, len(seq)):
-        if seq[i - 1] > seq[i]:
-            direction = 1  # descending toward customer
-        elif seq[i - 1] < seq[i]:
-            direction = -1  # ascending toward provider
-        else:
-            direction = 0
-        # a valley is a descent immediately followed by an ascent in the
-        # non-zero direction subsequence (equal tiers are skipped); keep
-        # ``prev_dir`` on the last ascent so a later valley is also counted.
-        if prev_dir == 1 and direction == -1:
-            valleys += 1
-        if direction != 0:
-            prev_dir = direction
-    return 1.0 if valleys > 1 else 0.0
-
-
-def gao_rexford_nonconformity(
-    announced_asn: int,
-    authorized_asn: int,
-    announced_tier: str,
-    authorized_tier: str,
-    path_tiers: Optional[Iterable[str]] = None,
-    inv_weight: float = 0.35,
-    valley_weight: float = 0.25,
-    reorigin_weight: float = 0.4,
-) -> float:
-    """
-    Composite **Gao-Rexford non-conformity** in ``[0, 1]`` for a BGP update.
-
-    Blends three hierarchy signals:
-
-    * **unauthorized re-origin** (``reorigin_weight``): the announced origin AS
-      differs from the RPKI-authorized origin (a foreign AS claims the prefix);
-    * **origin re-hierarchy inversion** (``inv_weight``): the announced origin's
-      tier is at or below the authorized owner's tier (customer/peer claiming a
-      provider's prefix);
-    * **path valley-free violation** (``valley_weight``): the AS-path itself has
-      more than one valley.
-
-    The three weights sum to ``1.0`` by default, so the composite is bounded in
-    ``[0, 1]`` and directly comparable across regimes. A legitimate
-    traffic-engineering update (authorized origin, valley-free path) yields
-    ``0.0``; a customer-transit route leak yields a large value.
-    """
-    same_as = (int(announced_asn) == int(authorized_asn))
-    reorigin = 0.0 if same_as else 1.0
-    inv = hierarchy_inversion(announced_tier, authorized_tier, same_as=same_as)
-    valley = 0.0
-    if path_tiers is not None:
-        valley = valley_free_violation(path_tiers)
-    return min(
-        1.0,
-        reorigin_weight * reorigin + inv_weight * inv + valley_weight * valley,
+    return ValleyFreeReport(
+        is_valley_free=(valley_count == 0),
+        valley_count=valley_count,
+        unknown_edges=unknown_edges,
+        known_edges=known_edges,
+        edge_directions=tuple(directions),
+        violation_edges=tuple(violations),
     )
 
 
 def tier_map_from_metadata(
-    metadata_by_asn: Mapping[int, Mapping[str, object]],
-) -> Callable[[int], str]:
-    """Build an ``asn -> tier`` resolver from a ``{asn: metadata}`` registry."""
+    source: Mapping[int | str, Mapping[str, Any]] | CAIDARelationships,
+) -> dict[int, str]:
+    """Build an ``{asn: tier}`` map purely from AS metadata or CAIDA topology."""
+    if isinstance(source, CAIDARelationships):
+        return {asn: source.tier_of(asn) for asn in source.all_asns}
 
-    def _tier(asn: int) -> str:
-        meta = metadata_by_asn.get(int(asn), {})
-        return infer_tier(
-            info_type=str(meta.get("info_type", "")) or None,
-            policy_general=str(meta.get("policy_general", "")) or None,
-            degree=meta.get("degree"),
-        )
+    tiers: dict[int, str] = {}
+    for raw_asn, meta in source.items():
+        asn = int(raw_asn)
+        raw_tier = str(meta.get("tier", meta.get("info_type", ""))).strip().lower()
+        if raw_tier in TIER_RANK:
+            tiers[asn] = raw_tier
+            continue
+        providers = int(meta.get("provider_count", 0))
+        customers = int(meta.get("customer_count", 0))
+        peers = int(meta.get("peer_count", 0))
+        if providers == 0 and (peers >= 3 or customers >= 50):
+            tiers[asn] = "tier1"
+        elif customers > 0 or raw_tier in {"nsp", "transit"}:
+            tiers[asn] = "transit"
+        else:
+            tiers[asn] = "stub"
+    return tiers
 
-    return _tier
+
+def infer_tier(
+    asn: int,
+    *,
+    caida: CAIDARelationships | None = None,
+    tier_map: Mapping[int, str] | None = None,
+) -> str:
+    """Infer AS hierarchy tier (``tier1``, ``transit``, ``stub``) without ground-truth leaks."""
+    if tier_map is not None and asn in tier_map:
+        return tier_map[asn]
+    if caida is not None and asn in caida.all_asns:
+        return caida.tier_of(asn)
+    if asn in _FALLBACK_TIER1_ASNS:
+        return "tier1"
+    if 0 < asn < 20_000:
+        return "transit"
+    return "stub"
 
 
-def build_registry_tier_resolver():
-    """
-    Build an ``asn -> tier`` resolver from the curated RouteLLM ASN metadata
-    registry (PeeringDB-style ``info_type`` / ``policy_general``), lazily.
+def tier_rank(
+    tier_or_asn: str | int,
+    *,
+    caida: CAIDARelationships | None = None,
+    tier_map: Mapping[int, str] | None = None,
+) -> int:
+    """Return ordinal hierarchy rank (``stub=0 < transit=1 < tier1=2``)."""
+    if isinstance(tier_or_asn, int):
+        tier = infer_tier(tier_or_asn, caida=caida, tier_map=tier_map)
+    else:
+        tier = tier_or_asn.lower()
+    return TIER_RANK.get(tier, 0)
 
-    This is the production tier source for the non-conformity scorer: it maps
-    every ASN appearing in the benchmark (and the digital-twin topologies) to
-    its Gao-Rexford tier without importing any agentic module (avoiding an
-    ``agentic_triage <-> cnet_engine`` import cycle). Unknown / unlisted ASNs
-    resolve to the conservative ``customer`` tier. Importing the registry is
-    deferred until first call so this module stays importable in a bare
-    environment.
-    """
-    from agentic_triage import ground_truth  # noqa: WPS433 (lazy, avoids cycle)
 
-    cache: dict[int, str] = {}
+def _tier_valley_fallback(
+    collapsed: Sequence[int],
+    *,
+    tier_map: Mapping[int, str] | None = None,
+) -> float:
+    """Strict 0-valley hierarchy-monotonicity check when no CAIDA edge graph is provided."""
+    if len(collapsed) < 3:
+        return 0.0
+    ranks = [
+        tier_rank(asn, tier_map=tier_map) for asn in reversed(collapsed)
+    ]  # origin -> peer
+    descending = False
+    for prev_r, cur_r in itertools.pairwise(ranks):
+        if cur_r < prev_r:
+            descending = True
+        elif cur_r > prev_r and descending:
+            return 1.0
+    return 0.0
 
-    def _tier(asn: int) -> str:
-        asn = int(asn)
-        if asn in cache:
-            return cache[asn]
-        meta = ground_truth.as_metadata(asn)
-        tier = infer_tier(
-            info_type=str(meta.get("info_type", "")) or None,
-            policy_general=str(meta.get("policy", "")) or None,
-            degree=meta.get("degree"),
-        )
-        cache[asn] = tier
-        return tier
 
-    return _tier
+def valley_free_violation(
+    as_path: Sequence[int],
+    *,
+    caida: CAIDARelationships | None = None,
+    tier_map: Mapping[int, str] | None = None,
+) -> float:
+    """Return ``1.0`` iff *as_path* violates strict 0-valley Gao-Rexford routing, else ``0.0``."""
+    collapsed = collapse_consecutive_prepends(as_path)
+    if len(collapsed) < 2:
+        return 0.0
+    if caida is not None:
+        return 1.0 if not validate_valley_free(collapsed, caida).is_valley_free else 0.0
+    return _tier_valley_fallback(collapsed, tier_map=tier_map)
 
+
+def hierarchy_inversion(
+    as_path: Sequence[int],
+    *,
+    caida: CAIDARelationships | None = None,
+    tier_map: Mapping[int, str] | None = None,
+) -> float:
+    """Alias for :func:`valley_free_violation` using strict 0-valley semantics."""
+    return valley_free_violation(as_path, caida=caida, tier_map=tier_map)
+
+
+def gao_rexford_nonconformity(
+    as_path: Sequence[int],
+    *,
+    caida: CAIDARelationships | None = None,
+    tier_map: Mapping[int, str] | None = None,
+) -> float:
+    """Continuous normalized Gao-Rexford non-conformity in ``[0.0, 1.0]``."""
+    collapsed = collapse_consecutive_prepends(as_path)
+    if len(collapsed) < 2:
+        return 0.0
+    if caida is not None:
+        report = validate_valley_free(collapsed, caida)
+        return 1.0 if report.valley_count >= 1 else 0.0
+    return _tier_valley_fallback(collapsed, tier_map=tier_map)
+
+
+__all__ = [
+    "CUSTOMER",
+    "PEER",
+    "PROVIDER",
+    "TIER_RANK",
+    "UNKNOWN",
+    "ValleyFreeReport",
+    "gao_rexford_nonconformity",
+    "hierarchy_inversion",
+    "infer_tier",
+    "tier_map_from_metadata",
+    "tier_rank",
+    "validate_valley_free",
+    "valley_free_violation",
+]

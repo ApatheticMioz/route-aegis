@@ -50,6 +50,17 @@ data/raw/
 *.pcap
 *.pcapng
 
+# Benchmark raw data downloads (CAIDA / RIPE RIS / MRT dumps)
+benchmarks/data/
+benchmarks/data/*.gz
+benchmarks/data/*.bz2
+benchmarks/data/*.txt
+benchmarks/data/*.mrt
+
+# Local virtualenvs
+.venv-wsl/
+.venv-wsl2/
+
 # Temporary Rendering & Scratchpad
 .scratch/
 scratch/
@@ -67,9 +78,5 @@ snapshots/temp/
 # IDE & OS
 .vscode/
 .idea/
-# Root Assignment Instructions / Guideline PDFs
-/Phase*.pdf
-/*-*.pdf
-
-# Scratch Research Scripts
-research/
+.agents/
+skills-lock.json

@@ -1,240 +1,435 @@
-"""
-Non-conformity scoring over AS behavioral embeddings (C7 enriched).
+"""Scale-free behavioral non-conformity scorer for BGP updates.
 
-Computes the raw anomaly score
+Computes normalized non-conformity scores ``S_t in [0.0, 1.0]`` from pure
+unlabeled routing telemetry and CAIDA AS relationships (never reading
+ground-truth benchmark labels or RPKI ROAs):
 
-    S_t = D_sem(v_origin, v_path) + w_g * R_gao_rexford(update)
-
-where ``v_origin`` is the behavioral embedding of the announced origin AS,
-``v_path`` is the aggregated transit vector of the AS-PATH (decaying
-positional weights), and ``D_sem`` is cosine (default, in ``[0, 2]``) or
-Euclidean ``L2`` distance. The scorer emits a fully-populated
-``core.schema.AnomalyScore`` instance.
-
-**C7 enrichment.** ``R_gao_rexford`` is the hierarchical Gao-Rexford
-commercial-relationship non-conformity: it penalizes (a) an *unauthorized
-re-origin* (the announced origin AS differs from the RPKI-authorized origin),
-(b) an **origin re-hierarchy inversion** — a ``customer``/``peer`` claiming to
-originate a ``provider``'s prefix, the canonical valley-free customer-transit
-**route leak** — and (c) an **AS-path valley-free violation** (more than one
-valley in the path's tier sequence). The tier of each AS is inferred from
-PeeringDB-style registry metadata (policy + transit position / degree).
-
-Because the authorized origin is a *benchmark-level* context (it is not a field
-of the raw ``BGPUpdate``), the scorer only adds ``R_gao_rexford`` when a
-``authorized_origin_as`` is supplied (via the ``authorized`` mapping). When it
-is absent — the generic streaming pipeline — ``S_t`` reduces exactly to the
-base behavioral distance ``D_sem`` (``R_gao_rexford = 0``), preserving the
-conformal statistics the adaptive calibrator was built on. This is what makes
-``S_t`` cleanly separate route leaks (a customer re-originating a provider's
-prefix) from benign traffic engineering (the authorized origin, valley-free
-routine prepending / maintenance), resolving the static overlap reported in the
-initial C6 run.
+1. **(a) Behavioral Embedding Shift & Origin/Supernet Consistency**:
+   Compares ``e_t(P) = embed_update(update)`` against the unlabeled prefix
+   (or longest-matching supernet) historical centroid ``e_hat(P)`` learned via
+   ``fit_baseline(clean_updates)``, plus origin-set consistency across exact
+   prefixes and LPM supernets (catching MOAS hijacks and unauthorized subprefix
+   hijacks without peering into RPKI ROAs or labels).
+2. **(b) CAIDA Gao-Rexford Valley Violations**:
+   Evaluates strict 0-valley propagation via ``validate_valley_free(as_path,
+   caida)`` (catching ``route_leak`` incidents where ``as_path[-1]`` remains
+   the legitimate origin).
+3. **(c) Non-Contiguous AS-Path Loops & Bogon Hops**:
+   Detects topological loops (``has_non_contiguous_loop``, ignoring benign
+   contiguous AS-path prepending) and reserved/bogon ASNs.
 """
 
 from __future__ import annotations
 
+import ipaddress
+import math
 import uuid
-from typing import Dict, List, Optional
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
+from typing import Literal
 
 import numpy as np
 
+from cnet_engine.embeddings.as_embedder import ASEmbedder
+from cnet_engine.embeddings.gao_rexford import (
+    validate_valley_free,
+    valley_free_violation,
+)
+from cnet_engine.telemetry.mrt_reader import (
+    CAIDARelationships,
+    has_non_contiguous_loop,
+)
 from core.schema import AnomalyScore, BGPUpdate
 
-from cnet_engine.embeddings.as_embedder import ASEmbedder
-from cnet_engine.embeddings.gao_rexford import build_registry_tier_resolver
+MetricName = Literal["euclidean", "cosine"]
 
-# Default weight on the Gao-Rexford non-conformity term added to D_sem.
-DEFAULT_GAO_REXFORLD_WEIGHT = 0.8
+_V4_MASKS: tuple[int, ...] = tuple(
+    0 if plen == 0 else ((0xFFFFFFFF << (32 - plen)) & 0xFFFFFFFF) for plen in range(33)
+)
+_V6_MASKS: tuple[int, ...] = tuple(
+    0 if plen == 0 else (((1 << 128) - 1) << (128 - plen)) & ((1 << 128) - 1)
+    for plen in range(129)
+)
 
-# Lazily-built, shared tier resolver (asn -> Gao-Rexford tier) from the registry.
-_tier_resolver_cache = None
-
-
-def _tier_resolver():
-    global _tier_resolver_cache
-    if _tier_resolver_cache is None:
-        _tier_resolver_cache = build_registry_tier_resolver()
-    return _tier_resolver_cache
+# RFC 7607 AS 0, RFC 6793 AS_TRANS 23456, RFC 7300 reserved 65535 / 4294967295,
+# RFC 5398 documentation ASNs (64496-64511, 65536-65551)
+_STRICT_BOGON_ASNS: frozenset[int] = frozenset({0, 23456, 65535, 4294967295})
 
 
-def gao_rexford_nonconformity_for(
-    update: BGPUpdate,
-    authorized_asn: int,
-    tier_resolver=None,
-) -> float:
-    """
-    Gao-Rexford non-conformity ``R`` in ``[0, 1]`` for ``update`` against the
-    RPKI-authorized origin ``authorized_asn``.
-
-    Blends unauthorized re-origin, the announced-origin-vs-authorized-origin
-    hierarchy inversion, and the AS-path valley-free violation. Returns ``0.0``
-    when the announced origin is the authorized origin and the path is
-    valley-free (the benign traffic-engineering regime).
-    """
-    resolver = tier_resolver if tier_resolver is not None else _tier_resolver()
-    origin_as = update.origin_as
-    if origin_as is None:
-        origin_as = update.as_path[-1] if update.as_path else update.peer_asn
-    path_tiers = [str(resolver(int(a))) for a in update.as_path]
-    announced_tier = path_tiers[0] if path_tiers else str(resolver(int(origin_as)))
-    authorized_tier = str(resolver(int(authorized_asn)))
-    return _gr_nonconformity(
-        int(origin_as),
-        int(authorized_asn),
-        announced_tier,
-        authorized_tier,
-        path_tiers,
+def _is_bogon_asn(asn: int, *, flag_private_asns: bool = False) -> bool:
+    if asn in _STRICT_BOGON_ASNS:
+        return True
+    if 64496 <= asn <= 64511 or 65536 <= asn <= 65551:
+        return True
+    return bool(
+        flag_private_asns and (64512 <= asn <= 65534 or 4200000000 <= asn <= 4294967294)
     )
 
 
-def _gr_nonconformity(
-    announced: int,
-    authorized: int,
-    announced_tier: str,
-    authorized_tier: str,
-    path_tiers: List[str],
-) -> float:
-    from cnet_engine.embeddings.gao_rexford import gao_rexford_nonconformity
-
-    return gao_rexford_nonconformity(
-        announced,
-        authorized,
-        announced_tier,
-        authorized_tier,
-        path_tiers,
-    )
+def _parse_prefix(prefix: str) -> tuple[bool, int, int]:
+    """Parse CIDR into ``(is_v6, masked_network_int, prefix_len)`` cleanly."""
+    if ":" not in prefix:
+        ip_str, plen_str = prefix.split("/", 1)
+        plen = int(plen_str)
+        parts = ip_str.split(".")
+        if len(parts) == 4 and 0 <= plen <= 32:
+            addr_int = (
+                (int(parts[0]) << 24)
+                | (int(parts[1]) << 16)
+                | (int(parts[2]) << 8)
+                | int(parts[3])
+            )
+            return False, addr_int & _V4_MASKS[plen], plen
+        net4 = ipaddress.IPv4Network(prefix, strict=False)
+        return False, int(net4.network_address), net4.prefixlen
+    net6 = ipaddress.IPv6Network(prefix, strict=False)
+    return True, int(net6.network_address), net6.prefixlen
 
 
 def cosine_distance(a: np.ndarray, b: np.ndarray) -> float:
-    """Cosine distance in ``[0, 2]``: ``1 - cos(a, b)``. Robust to zero vectors."""
-    a = np.asarray(a, dtype=np.float64).ravel()
-    b = np.asarray(b, dtype=np.float64).ravel()
+    """Cosine distance ``1 - cos(a, b)`` clamped to ``[0.0, 2.0]``."""
     na = float(np.linalg.norm(a))
     nb = float(np.linalg.norm(b))
     if na == 0.0 or nb == 0.0:
-        # Either side has no information content; distance is maximal
-        # unless both are zero (in which case they are identical).
-        return 0.0 if (na == 0.0 and nb == 0.0) else 1.0
-    return float(1.0 - np.dot(a, b) / (na * nb))
+        return 1.0
+    sim = float(np.dot(a, b) / (na * nb))
+    sim = max(-1.0, min(1.0, sim))
+    return float(1.0 - sim)
 
 
 def euclidean_distance(a: np.ndarray, b: np.ndarray) -> float:
-    """Euclidean ``L2`` distance between two vectors."""
-    a = np.asarray(a, dtype=np.float64).ravel()
-    b = np.asarray(b, dtype=np.float64).ravel()
+    """Euclidean (L2) distance ``||a - b||_2``."""
     return float(np.linalg.norm(a - b))
 
 
+@dataclass
+class _BaselineEntry:
+    sum_vec: np.ndarray
+    centroid: np.ndarray
+    count: int = 0
+    origins: set[int] = field(default_factory=set)
+
+    def add(self, vec: np.ndarray, origin: int | None) -> None:
+        self.sum_vec += vec
+        self.count += 1
+        norm = float(np.linalg.norm(self.sum_vec))
+        if norm > 0.0:
+            self.centroid = self.sum_vec / norm
+        if origin is not None:
+            self.origins.add(origin)
+
+
+@dataclass(frozen=True)
+class ScoreBreakdown:
+    """Decomposed non-conformity terms for interpretability and unit verification."""
+
+    d_shift: float
+    v_origin: float
+    v_valley: float
+    v_loop: float
+    valley_count: int
+    unknown_edges: int
+    score: float
+
+
 class NonConformityScorer:
-    """Compute semantic non-conformity scores and emit ``AnomalyScore`` records."""
+    """Unlabeled, scale-free behavioral non-conformity scorer for BGP updates."""
 
     def __init__(
         self,
-        embedder: Optional[ASEmbedder] = None,
-        metric: str = "cosine",
-        gao_rexford_weight: float = DEFAULT_GAO_REXFORLD_WEIGHT,
-        tier_resolver=None,
+        embedder: ASEmbedder | None = None,
+        caida: CAIDARelationships | None = None,
+        metric: MetricName = "euclidean",
+        *,
+        flag_private_asns: bool = False,
     ) -> None:
-        if metric not in ("cosine", "euclidean"):
-            raise ValueError(f"unsupported metric {metric!r}")
-        self.embedder = embedder or ASEmbedder()
-        self.metric = metric
-        self._distance = cosine_distance if metric == "cosine" else euclidean_distance
-        self.gao_rexford_weight = float(gao_rexford_weight)
-        self.tier_resolver = tier_resolver
-
-    # ------------------------------------------------------------------ #
-    # Core scoring
-    # ------------------------------------------------------------------ #
-
-    def score_vectors(self, v_origin: np.ndarray, v_path: np.ndarray) -> float:
-        """``S_t = D_sem(v_origin, v_path)`` for precomputed vectors."""
-        return self._distance(v_origin, v_path)
-
-    def _base_semantic(self, update: BGPUpdate) -> float:
-        """The base behavioral distance ``D_sem(v_origin, v_path)``."""
-        origin_as = update.origin_as
-        if origin_as is None:
-            origin_as = update.as_path[-1] if update.as_path else update.peer_asn
-        v_origin = self.embedder.embed_as(int(origin_as))
-        v_path = self.embedder.embed_path(list(update.as_path))
-        return self.score_vectors(v_origin, v_path)
-
-    def gao_rexford_term(self, update: BGPUpdate, authorized_asn: int) -> float:
-        """Weighted Gao-Rexford non-conformity ``w_g * R`` for the update."""
-        return self.gao_rexford_weight * gao_rexford_nonconformity_for(
-            update, int(authorized_asn), self.tier_resolver
+        if metric not in ("euclidean", "cosine"):
+            raise ValueError(
+                f"Unsupported metric {metric!r}; expected 'euclidean' or 'cosine'"
+            )
+        self.caida = (
+            caida
+            if caida is not None
+            else (embedder.caida if embedder is not None else None)
         )
+        if embedder is not None:
+            self.embedder = embedder
+            if self.embedder.caida is None and self.caida is not None:
+                self.embedder = ASEmbedder(
+                    dim=embedder.dim,
+                    decay=embedder.decay,
+                    caida=self.caida,
+                    tier_map=embedder.tier_map,
+                )
+        else:
+            self.embedder = ASEmbedder(caida=self.caida)
 
-    def score_update(
+        self.metric: MetricName = metric
+        self.flag_private_asns = bool(flag_private_asns)
+        self._v4_prefixes: dict[tuple[int, int], _BaselineEntry] = {}
+        self._v6_prefixes: dict[tuple[int, int], _BaselineEntry] = {}
+        self._v4_plens_desc: list[int] = []
+        self._v6_plens_desc: list[int] = []
+        self._origin_baselines: dict[int, _BaselineEntry] = {}
+        self._fitted = False
+
+    @property
+    def is_fitted(self) -> bool:
+        """Whether ``fit_baseline`` has populated historical prefix/origin baselines."""
+        return self._fitted
+
+    def _dist_normalized(self, a: np.ndarray, b: np.ndarray) -> float:
+        """Normalized vector distance in ``[0.0, 1.0]`` for unit-norm embeddings."""
+        if self.metric == "cosine":
+            return min(1.0, 0.5 * cosine_distance(a, b))
+        return min(1.0, 0.5 * euclidean_distance(a, b))
+
+    def _lookup_prefix_or_supernet(
+        self, is_v6: bool, net_int: int, plen: int
+    ) -> tuple[_BaselineEntry | None, _BaselineEntry | None]:
+        """Return ``(exact_entry, supernet_entry)`` via O(prefixlen) LPM bitwise lookup."""
+        table = self._v6_prefixes if is_v6 else self._v4_prefixes
+        exact = table.get((net_int, plen))
+        masks = _V6_MASKS if is_v6 else _V4_MASKS
+        plens_desc = self._v6_plens_desc if is_v6 else self._v4_plens_desc
+        supernet: _BaselineEntry | None = None
+        for p in plens_desc:
+            if p < plen:
+                cand = table.get((net_int & masks[p], p))
+                if cand is not None:
+                    supernet = cand
+                    break
+        return exact, supernet
+
+    def _register_baseline_observation(
+        self, update: BGPUpdate, vec: np.ndarray
+    ) -> None:
+        if update.update_type != "A":
+            return
+        origin = (
+            update.origin_as
+            if update.origin_as is not None
+            else (update.as_path[-1] if update.as_path else None)
+        )
+        is_v6, net_int, plen = _parse_prefix(update.prefix)
+        table = self._v6_prefixes if is_v6 else self._v4_prefixes
+        key = (net_int, plen)
+        entry = table.get(key)
+        if entry is None:
+            norm = float(np.linalg.norm(vec))
+            centroid = vec / norm if norm > 0.0 else vec.copy()
+            entry = _BaselineEntry(sum_vec=vec.copy(), centroid=centroid, count=1)
+            if origin is not None:
+                entry.origins.add(origin)
+            table[key] = entry
+            plens_desc = self._v6_plens_desc if is_v6 else self._v4_plens_desc
+            if plen not in plens_desc:
+                plens_desc.append(plen)
+                plens_desc.sort(reverse=True)
+        else:
+            entry.add(vec, origin)
+
+        if origin is not None:
+            o_entry = self._origin_baselines.get(origin)
+            if o_entry is None:
+                norm = float(np.linalg.norm(vec))
+                o_centroid = vec / norm if norm > 0.0 else vec.copy()
+                self._origin_baselines[origin] = _BaselineEntry(
+                    sum_vec=vec.copy(),
+                    centroid=o_centroid,
+                    count=1,
+                    origins={origin},
+                )
+            else:
+                o_entry.add(vec, origin)
+        self._fitted = True
+
+    def fit_baseline(
+        self,
+        clean_updates: Iterable[BGPUpdate],
+        *,
+        reset: bool = True,
+    ) -> list[float]:
+        """Fit per-prefix centroids, LPM supernet origins, and return prequential clean scores.
+
+        Processes unlabeled clean ``BGPUpdate`` announcements sequentially: when a
+        prefix (or supernet/origin) already has prior baseline observations, the
+        new update is scored out-of-sample first before updating the baseline,
+        yielding unbiased non-conformity residuals for initial calibration warmup.
+        """
+        if reset:
+            self._v4_prefixes.clear()
+            self._v6_prefixes.clear()
+            self._v4_plens_desc.clear()
+            self._v6_plens_desc.clear()
+            self._origin_baselines.clear()
+            self._fitted = False
+
+        prequential_scores: list[float] = []
+        for upd in clean_updates:
+            if upd.update_type != "A":
+                continue
+            vec = self.embedder.embed_update(upd)
+            bd = self.score_components(upd, precomputed_vec=vec)
+            prequential_scores.append(bd.score)
+            self._register_baseline_observation(upd, vec)
+
+        return prequential_scores
+
+    def update_baseline(self, update: BGPUpdate) -> None:
+        """Incrementally register an unlabeled clean update into the baseline index."""
+        if update.update_type != "A":
+            return
+        vec = self.embedder.embed_update(update)
+        self._register_baseline_observation(update, vec)
+
+    def score_components(
         self,
         update: BGPUpdate,
-        authorized_asn: Optional[int] = None,
-    ) -> float:
-        """Compute the raw non-conformity score for a ``BGPUpdate``.
+        *,
+        precomputed_vec: np.ndarray | None = None,
+    ) -> ScoreBreakdown:
+        """Compute decomposed non-conformity components for *update*."""
+        if update.update_type == "W":
+            return ScoreBreakdown(
+                d_shift=0.0,
+                v_origin=0.0,
+                v_valley=0.0,
+                v_loop=0.0,
+                valley_count=0,
+                unknown_edges=0,
+                score=0.0,
+            )
 
-        ``S_t = D_sem(v_origin, v_path) + w_g * R_gao_rexford``. When
-        ``authorized_asn`` is given (the benchmark's RPKI-authorized origin) the
-        Gao-Rexford hierarchy non-conformity is added, which is what separates a
-        customer-transit route leak from benign traffic engineering. When it is
-        absent (generic streaming) the score reduces to the base behavioral
-        distance ``D_sem`` exactly.
-        """
-        base = self._base_semantic(update)
-        if authorized_asn is None:
-            return base
-        return base + self.gao_rexford_term(update, authorized_asn)
+        as_path = update.as_path
+        origin = (
+            update.origin_as
+            if update.origin_as is not None
+            else (as_path[-1] if as_path else None)
+        )
 
-    # ------------------------------------------------------------------ #
-    # Contract emission
-    # ------------------------------------------------------------------ #
+        # RFC 4271 origin consistency against trailing AS_PATH element
+        v_origin = 0.0
+        if (
+            as_path
+            and update.origin_as is not None
+            and int(update.origin_as) != int(as_path[-1])
+        ):
+            v_origin = 1.0
+
+        # Component (a): Embedding shift & unlabeled prefix/supernet origin check
+        vec = (
+            precomputed_vec
+            if precomputed_vec is not None
+            else self.embedder.embed_update(update)
+        )
+        d_shift = 0.0
+        if self._fitted:
+            is_v6, net_int, plen = _parse_prefix(update.prefix)
+            exact, supernet = self._lookup_prefix_or_supernet(is_v6, net_int, plen)
+            ref = exact or supernet
+            if ref is not None:
+                d_shift = self._dist_normalized(vec, ref.centroid)
+                if origin is not None and ref.origins and origin not in ref.origins:
+                    v_origin = 1.0
+            elif origin is not None and origin in self._origin_baselines:
+                d_shift = self._dist_normalized(
+                    vec, self._origin_baselines[origin].centroid
+                )
+            elif origin is not None and as_path:
+                origin_vec = self.embedder.embed_as(origin)
+                d_shift = self._dist_normalized(origin_vec, vec)
+            else:
+                d_shift = 0.0
+        elif origin is not None and as_path:
+            origin_vec = self.embedder.embed_as(origin)
+            d_shift = self._dist_normalized(origin_vec, vec)
+
+        # Component (b): CAIDA Gao-Rexford valley violation (0-valley invariant)
+        valley_count = 0
+        unknown_edges = 0
+        v_valley = 0.0
+        if len(as_path) >= 2:
+            if self.caida is not None:
+                vf_report = validate_valley_free(as_path, self.caida)
+                valley_count = vf_report.valley_count
+                unknown_edges = vf_report.unknown_edges
+                v_valley = 1.0 if valley_count >= 1 else 0.0
+            else:
+                v_valley = valley_free_violation(as_path)
+                valley_count = 1 if v_valley > 0.0 else 0
+
+        # Component (c): Non-contiguous AS-path loop or bogon ASN
+        v_loop = 0.0
+        if as_path and (
+            has_non_contiguous_loop(as_path)
+            or any(
+                _is_bogon_asn(int(asn), flag_private_asns=self.flag_private_asns)
+                for asn in as_path
+            )
+        ):
+            v_loop = 1.0
+
+        score = float(
+            0.5
+            * math.sqrt(
+                d_shift * d_shift
+                + v_origin * v_origin
+                + v_valley * v_valley
+                + v_loop * v_loop
+            )
+        )
+        return ScoreBreakdown(
+            d_shift=float(d_shift),
+            v_origin=float(v_origin),
+            v_valley=float(v_valley),
+            v_loop=float(v_loop),
+            valley_count=valley_count,
+            unknown_edges=unknown_edges,
+            score=score,
+        )
+
+    def score_update(self, update: BGPUpdate) -> float:
+        """Compute scalar behavioral non-conformity score ``S_t in [0.0, 1.0]``."""
+        return self.score_components(update).score
 
     def make_score(
         self,
         update: BGPUpdate,
-        raw_distance: Optional[float] = None,
-        incident_id: Optional[str] = None,
+        incident_id: str | None = None,
         regime_id: str = "default",
-        authorized_asn: Optional[int] = None,
     ) -> AnomalyScore:
-        """Build a valid ``AnomalyScore`` matching ``core.schema.AnomalyScore``."""
-        if raw_distance is None:
-            raw_distance = self.score_update(update, authorized_asn)
-        origin_as = update.origin_as
-        if origin_as is None:
-            origin_as = update.as_path[-1] if update.as_path else update.peer_asn
-        if incident_id is None:
-            incident_id = f"inc-{uuid.uuid5(uuid.NAMESPACE_URL, f'{update.timestamp}:{update.prefix}:{origin_as}').hex}"
+        """Score *update* into a canonical :class:`~core.schema.AnomalyScore`."""
+        raw_distance = self.score_update(update)
+        origin = (
+            update.origin_as
+            if update.origin_as is not None
+            else (update.as_path[-1] if update.as_path else update.peer_asn)
+        )
+        iid = (
+            incident_id
+            or f"inc-{uuid.uuid5(uuid.NAMESPACE_OID, f'{update.timestamp}:{update.prefix}:{origin}').hex[:12]}"
+        )
         return AnomalyScore(
-            incident_id=incident_id,
+            incident_id=iid,
             timestamp=update.timestamp,
             prefix=update.prefix,
-            origin_as=int(origin_as),
+            origin_as=int(origin),
             as_path=list(update.as_path),
             raw_distance=raw_distance,
             embedding_dimension=self.embedder.dim,
             regime_id=regime_id,
         )
 
-    # ------------------------------------------------------------------ #
-    # Convenience
-    # ------------------------------------------------------------------ #
+    def score_batch(self, updates: Sequence[BGPUpdate]) -> list[AnomalyScore]:
+        """Score a sequence of BGP updates into :class:`~core.schema.AnomalyScore` objects."""
+        return [self.make_score(upd) for upd in updates]
 
-    def score_batch(
-        self,
-        updates: List[BGPUpdate],
-        authorized_asns: Optional[Dict[int, int]] = None,
-    ) -> List[AnomalyScore]:
-        """
-        Score a batch of updates, returning ``AnomalyScore`` records.
 
-        ``authorized_asns`` optionally maps an ``incident`` index (0-based over
-        ``updates``) to the RPKI-authorized origin AS, enabling the Gao-Rexford
-        term for those entries.
-        """
-        out: List[AnomalyScore] = []
-        for i, u in enumerate(updates):
-            auth = (authorized_asns or {}).get(i)
-            out.append(self.make_score(u, authorized_asn=auth))
-        return out
+__all__ = [
+    "MetricName",
+    "NonConformityScorer",
+    "ScoreBreakdown",
+    "cosine_distance",
+    "euclidean_distance",
+]

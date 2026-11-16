@@ -1,12 +1,5 @@
-% =============================================================================
-% RouteAegis Agentic Triage — Verified References (2022–2026 focus)
-% All entries validated against arXiv API, Crossref, USENIX, IEEE Xplore
-% 2026-10-04: 4 previously hallucinated entries corrected; 6 new entries added
-% 2026-10-12: 4 new verified 2025 BGP anomaly-detection entries added
-% (latif2025topology, scott2025group, hakimi2025feature, wu2025glbad)
-% =============================================================================
+% RouteAegis — Shared Bibliography
 
-% --- CORRECTED: BGPShield (Zhao et al., 2025, arXiv) ---
 @article{zhao2025bgpshield,
   author    = {Heng Zhao and Ruoyu Wang and Tianhang Zheng and Qi Li and Bo Lv and Yuyi Wang and Wenliang Du},
   title     = {From Topology to Behavioral Semantics: Enhancing {BGP} Security by Understanding {BGP}'s Language with {LLMs}},
@@ -15,10 +8,6 @@
   url       = {https://arxiv.org/abs/2511.14467}
 }
 
-% --- CORRECTED: RouteLLM (Liu et al., 2026, arXiv 2608.22812)
-% Previous bib incorrectly listed Zheng/Zhao/Wang/Li/Du.
-% Verified authors from arXiv API: Libin Liu, Wenzhou Yang, Li Chen, Dan Li, Xiuting Xu.
-% ---
 @article{routellm2026,
   author    = {Libin Liu and Wenzhou Yang and Li Chen and Dan Li and Xiuting Xu},
   title     = {The Surprising Effectiveness of {LLMs} in {BGP} Security: Mining An Unprecedented Amount of Incidents and Boosting Anomaly Detection},
@@ -27,10 +16,6 @@
   url       = {https://arxiv.org/abs/2608.22812}
 }
 
-% --- CORRECTED: BEAM (Chen Yihao et al., USENIX Security '24)
-% Previous bib incorrectly listed Chuanpu Yue et al.
-% Verified from USENIX '24 proceedings page: 9 authors, pages 5143–5160.
-% ---
 @inproceedings{beam2024usenix,
   author    = {Yihao Chen and Qilei Yin and Qi Li and Zhuotao Liu and Ke Xu and Yi Xu and Mingwei Xu and Ziqian Liu and Jianping Wu},
   title     = {Learning with Semantics: Towards a Semantics-Aware Routing Anomaly Detection System},
@@ -42,13 +27,6 @@
   url       = {https://www.usenix.org/conference/usenixsecurity24/presentation/chen-yihao}
 }
 
-% --- CORRECTED: Ciri (Lian et al., ICSE 2025)
-% Previous bib had wrong title ("Validating Software Configurations...") and wrong
-% authors (Tang/Liu/Zhang/Xu). The real ICSE 2025 Ciri paper is:
-% "Large Language Models as Configuration Validators" by Lian, Chen, Cheng, Huang,
-% Thakkar, Zhang, Xu. DOI: 10.1109/icse55347.2025.00017, pp. 1704--1716.
-% Original Ciri framework introduced in arXiv:2310.09690 (2023, v2 2024-04).
-% ---
 @inproceedings{ciri2025icse,
   author    = {Xinyu Lian and Yinfang Chen and Runxiang Cheng and Jie Huang and Parth Thakkar and Minjia Zhang and Tianyin Xu},
   title     = {Large Language Models as Configuration Validators},
@@ -59,17 +37,6 @@
   doi       = {10.1109/icse55347.2025.00017}
 }
 
-% --- CORRECTED: NIKA / NGNO'25 (Wang et al.)
-% Previous bib had hallucinated authors (Shah/Chen/Vissicchio/Godfrey) and a
-% non-resolving DOI (10.1145/3708688.3711200 → 404). The real ACM NGNO '25
-% paper is "Towards a Playground..." by Wang, Cornacchia, Galante, Centofanti,
-% Sacco, Jiang. DOI: 10.1145/3748496.3748990.
-% Extended arXiv version (2512.16381): "A Network Arena for Benchmarking AI
-% Agents on Network Troubleshooting" by Wang, Cornacchia, Sacco, Galante,
-% Canini, Jiang (Dec 2025).
-% NOTE: bib key kept as nika2025conext to match existing \cite{} usage in
-% proposal_agentic.tex (original key name was a misnomer for the venue).
-% ---
 @inproceedings{nika2025conext,
   author    = {Zhihao Wang and Alessandro Cornacchia and Franco Galante and Carlo Centofanti and Alessio Sacco and Dingde Jiang},
   title     = {Towards a Playground to Democratize Experimentation and Benchmarking of {AI} Agents for Network Troubleshooting},
@@ -80,22 +47,16 @@
   doi       = {10.1145/3748496.3748990}
 }
 
-% --- CORRECTED: Batfish (Brown et al., ACM SIGCOMM 2023)
-% Renamed from legacy key foidl2020batfish to brown2023batfish to reflect the
-% authentic authors and prevent downstream citation issues. Verified with DOI
-% 10.1145/3603269.3604866.
-% ---
 @inproceedings{brown2023batfish,
   author    = {Matt Brown and Ari Fogel and Daniel Halperin and Victor Heorhiadi and Ratul Mahajan and Todd Millstein},
   title     = {Lessons from the evolution of the Batfish configuration analysis tool},
   booktitle = {Proceedings of the ACM SIGCOMM 2023 Conference},
-  pages     = {421--434},
+  pages     = {122--135},
   year      = {2023},
   publisher = {ACM},
   doi       = {10.1145/3603269.3604866}
 }
 
-% --- Kept: Gibbs & Candès (NeurIPS 2021) ---
 @inproceedings{gibbs2021adaptive,
   author    = {Isaac Gibbs and Emmanuel Cand{\`e}s},
   title     = {Adaptive Conformal Inference Under Distribution Shift},
@@ -106,7 +67,6 @@
   url       = {https://arxiv.org/abs/2106.00170}
 }
 
-% --- Kept: Barber et al. (Annals of Statistics, 2023) ---
 @article{barber2023conformal,
   author    = {Rina Foygel Barber and Emmanuel J. Cand{\`e}s and Aaditya Ramdas and Ryan J. Tibshirani},
   title     = {Conformal prediction beyond exchangeability},
@@ -118,7 +78,6 @@
   doi       = {10.1214/23-aos2276}
 }
 
-% --- Kept: Angelopoulos & Bates (2021) ---
 @article{angelopoulos2021gentle,
   author    = {Anastasios N. Angelopoulos and Stephen Bates},
   title     = {A Gentle Introduction to Conformal Prediction and Distribution-Free Uncertainty Quantification},
@@ -126,12 +85,6 @@
   year      = {2021}
 }
 
-% --- CORRECTED: Yuan et al. (RESS, 2026)
-% Publisher-of-record (Elsevier/Crossref, DOI 10.1016/j.ress.2026.112417) lists all
-% four authors as: Shuaiqi Yuan, Jipu Li, Chunjin Wang, Xiaoge Zhang (all HK
-% Polytechnic). The bib previously carried a transcription error on every name
-% (Shuo/Jing/Chao/Xiaoming). Corrected to the registered spelling.
-% ---
 @article{yuan2026conformal,
   author    = {Shuaiqi Yuan and Jipu Li and Chunjin Wang and Xiaoge Zhang},
   title     = {Conformal Machine Learning for Reliable Anomaly Detection in Industrial Cyber-Physical Systems},
@@ -142,28 +95,16 @@
   doi       = {10.1016/j.ress.2026.112417}
 }
 
-% --- CORRECTED: Wu et al. CloudTrie (IEEE TIM, 2026)
-% IEEE registered author list (Crossref/OpenAlex, DOI 10.1109/TIM.2026.3657531)
-% differs from the bib at positions 5-7: bib had "Zhipeng Wu / Lin Han / Xiao
-% Chen"; publisher of record reads "Zhan Wu / Lei Han / Xiaobai Chen". All
-% eight authors corrected to the registered spelling (all NPU / Southeast Univ.).
-% ---
 @article{wu2026cloudtrie,
   author    = {Zheng Wu and Shiyu Liu and Ruixi Xie and Ming Gao and Zhan Wu and Lei Han and Xiaobai Chen and Fu Xiao},
   title     = {{CloudTrie}: An Uncertainty-Quantified Anomaly Detection Framework for Prefix Hijacking With Multisource Fusion},
   journal   = {IEEE Transactions on Instrumentation and Measurement},
   volume    = {75},
-  pages     = {5500214},
+  pages     = {1--14},
   year      = {2026},
   doi       = {10.1109/TIM.2026.3657531}
 }
 
-% --- CORRECTED: Wang et al. (IEEE TNSM)
-% 4th author corrected to "Yan Liu" (was "Yang Liu") per IEEE registered author
-% list (Crossref, DOI 10.1109/TNSM.2025.3631527): Zekang Wang, Fuxiang Yuan,
-% Han Qiu, Yan Liu, Xiangyang Luo. Note: DOI year-stem is 2025 (online-first
-% 2025, vol 23 / 2026 issue); the bib's year 2026 reflects the issue volume.
-% ---
 @article{wang2026largescale,
   author    = {Zekang Wang and Fuxiang Yuan and Han Qiu and Yan Liu and Xiangyang Luo},
   title     = {Large-Scale {BGP} Routing Anomaly Detection Based on Graph Attention Auto-Encoder},
@@ -174,11 +115,6 @@
   doi       = {10.1109/TNSM.2025.3631527}
 }
 
-% =============================================================================
-% NEW ENTRIES (verified 2022–2026, IEEE/ACM/USENIX peer-reviewed)
-% =============================================================================
-
-% --- NEW: NetLLM (Wu et al., ACM SIGCOMM 2024) ---
 @inproceedings{wu2024netllm,
   author    = {Duo Wu and Xianda Wang and Yaqi Qiao and Zhi Wang and Junchen Jiang and Shuguang Cui and Fangxin Wang},
   title     = {NetLLM: Adapting Large Language Models for Networking},
@@ -189,7 +125,6 @@
   doi       = {10.1145/3651890.3672268}
 }
 
-% --- NEW: INTA (Wei et al., IEEE ICNP 2025) ---
 @inproceedings{wei2025inta,
   author    = {Yunze Wei and Xiaohui Xie and Tianshuo Hu and Yiwei Zuo and Xinyi Chen and Kaiwen Chi and Yong Cui},
   title     = {INTA: Intent-Based Translation for Network Configuration with {LLM} Agents},
@@ -199,7 +134,6 @@
   doi       = {10.1109/icnp65844.2025.11192391}
 }
 
-% --- NEW: RCACopilot (Shan et al., IEEE ICC 2025) ---
 @inproceedings{shan2025rcacopilot,
   author    = {Alexander Shan and Jasleen Kaur and Rahul Singh and Tarun Banka and Raj Yavatkar and T. Sridhar},
   title     = {RCA Copilot: Transforming Network Data into Actionable Insights via Large Language Models},
@@ -209,7 +143,6 @@
   doi       = {10.1109/icc52391.2025.11161714}
 }
 
-% --- NEW: Network Digital Twin (Almasan et al., IEEE COM 2022) ---
 @article{almasan2022ndt,
   author    = {Paul Almasan and Miquel Ferriol-Galm{\'e}s and Jordi Paillisse and Jos{\'e} Su{\'a}rez-Varela and Diego Perino and Diego L{\'o}pez and Antonio Agustin Pastor Perales and Paul Harvey and Laurent Ciavaglia and Leon Wong and Vishnu Ram and Shihan Xiao and Xiang Shi and Xiangle Cheng and Albert Cabellos-Aparicio and Pere Barlet-Ros},
   title     = {Network Digital Twin: Context, Enabling Technologies and Opportunities},
@@ -221,7 +154,6 @@
   doi       = {10.1109/MCOM.001.2200012}
 }
 
-% --- NEW: Tele-LLMs (Maatouk et al., IEEE Access 2026) ---
 @article{maatouk2026telellm,
   author    = {Ali Maatouk and Kenny Chirino Ampudia and Rex Ying and Leandros Tassiulas},
   title     = {Tele-LLMs: A Series of Specialized Large Language Models for Telecommunications},
@@ -231,10 +163,6 @@
   doi       = {10.1109/ACCESS.2026.3698683}
 }
 
-% --- NEW: Cornetto (Protogeros et al., arXiv 2026) — formal verification
-% for LLM network configuration repair; directly relevant to digital-twin
-% / Batfish-style pre-commit verification.
-% ---
 @article{protogeros2026cornetto,
   author    = {Ioannis Protogeros and Rufat Asadli and Benjamin Hoffman and Laurent Vanbever},
   title     = {Benchmarking {LLM}-Driven Network Configuration Repair},
@@ -243,61 +171,38 @@
   url       = {https://arxiv.org/abs/2604.22513}
 }
 
-% =============================================================================
-% NEW ENTRIES (verified 2025, BGP anomaly detection — journals + conferences)
-% =============================================================================
-
-% --- NEW: Latif-Mart{\'i}nez et al. (Computer Networks, 2025)
-% BGP anomaly detection leveraging the raw AS topology graph instead of
-% manually curated message features.
-% ---
 @article{latif2025topology,
   author    = {Latif-Mart{\'i}nez, Hamid and Pailliss{\'e}, Jordi and Barlet-Ros, Pere and Cabellos-Aparicio, Albert},
   title     = {BGP anomaly detection using the raw internet topology},
   journal   = {Computer Networks},
-  volume    = {257},
+  volume    = {273},
   pages     = {111753},
   year      = {2025},
   publisher = {Elsevier},
   doi       = {10.1016/j.comnet.2025.111753}
 }
 
-% --- NEW: Scott et al. (Computer Networks, 2024/2025)
-% First application of Multidimensional Recurrence Quantification Analysis
-% (MdRQA) to groups of computer-controlled systems for BGP anomaly detection.
-% NOTE: DOI stem is 2024 (online-first 2024, issue volume in 2025); the bib
-% year 2025 follows the dispatched metadata — verify script cross-checks
-% against Crossref "issued".
-% ---
 @article{scott2025group,
   author    = {Scott, Ben A. and Johnstone, Michael N. and Szewczyk, Patryk and Richardson, Steven},
   title     = {BGP anomaly detection as a group dynamics problem},
   journal   = {Computer Networks},
-  volume    = {256},
+  volume    = {257},
   pages     = {110926},
   year      = {2025},
   publisher = {Elsevier},
   doi       = {10.1016/j.comnet.2024.110926}
 }
 
-% --- NEW: Hakimi & Reed (ICIN 2025, IEEE)
-% Feature analysis/selection for BGP anomaly detection from RIPE RIS and
-% RouteViews data; detection latency ~7 min.
-% ---
 @inproceedings{hakimi2025feature,
   author    = {Hakimi, Rifqy and Reed, Martin J.},
   title     = {Feature Analysis and Selection for BGP Anomaly Detection},
   booktitle = {2025 28th Conference on Innovation in Clouds, Internet and Networks (ICIN)},
-  pages     = {1--6},
+  pages     = {99--106},
   year      = {2025},
   publisher = {IEEE},
   doi       = {10.1109/icin64016.2025.10942841}
 }
 
-% --- NEW: Wu et al. (Electronics, 2025)
-% GLBAD: graph-learning BGP anomaly detection under partial observation —
-% graph partitioning + graph autoencoder for topology inference.
-% ---
 @article{wu2025glbad,
   author    = {Wu, Zheng and Zhou, Yaoyu and Wu, Junda},
   title     = {GLBAD: Online BGP Anomaly Detection Under Partial Observation},
@@ -310,10 +215,6 @@
   doi       = {10.3390/electronics14244940}
 }
 
-% --- NEW: Verma et al. (Telecom, 2025)
-% Utilizing duplicate BGP announcements with Exponential Moving Average (EMA)
-% and autoencoders with T-SMOTE for routing anomaly identification.
-% ---
 @article{verma2025duplicate,
   author    = {Verma, Rahul Deo and Keserwani, Pankaj Kumar and Jain, Vinesh Kumar and Govil, Mahesh Chandra and Tilwari, Valmik},
   title     = {Utilizing Duplicate Announcements for {BGP} Anomaly Detection},
@@ -326,9 +227,6 @@
   doi       = {10.3390/telecom6010011}
 }
 
-% --- NEW: Wu et al. Thales (Computer Networks, 2026)
-% Orientation-aware AS embedding for dynamic BGP anomaly detection.
-% ---
 @article{wu2026thales,
   author    = {Wu, Zheng and Zhou, Yaoyu and Liu, Shiyu and Diao, Zulong and Wang, Yanmeng and Xiao, Fu},
   title     = {Thales: An orientation-aware {AS} embedding for anomaly detection in dynamic {BGP} network},
@@ -340,7 +238,6 @@
   doi       = {10.1016/j.comnet.2025.111947}
 }
 
-% --- Standard works for RouteAegis (C8 verified) ---
 @techreport{rfc4271,
   author    = {Yakov Rekhter and Tony Li and Susan Hares},
   title     = {A Border Gateway Protocol 4 ({BGP-4})},
@@ -369,7 +266,7 @@
 }
 
 @techreport{rfc6811,
-  author    = {Pradosh Mohapatra and John Scudder and David Ward and Randy Bush},
+  author    = {Pradosh Mohapatra and John Scudder and David Ward and Randy Bush and Rob Austein},
   title     = {{BGP} Prefix Origin Validation},
   institution = {RFC 6811, IETF},
   year      = {2013},
@@ -409,7 +306,7 @@
 }
 
 @article{bates2023conformal,
-  author    = {Stephen Bates and Emmanuel Cand{\`e}s and Lihua Lei and Yaniv Romano},
+  author    = {Stephen Bates and Emmanuel Cand{\`e}s and Lihua Lei and Yaniv Romano and Matteo Sesia},
   title     = {Testing for Outliers with Conformal $p$-values},
   journal   = {The Annals of Statistics},
   volume    = {51},
@@ -423,14 +320,14 @@
   author    = {Ari Fogel and Stanley Fung and Luis Pedrosa and Meg Walraed-Sullivan and Ramesh Govindan and Ratul Mahajan and Todd Millstein},
   title     = {A General Approach to Network Configuration Analysis},
   booktitle = {Proceedings of the 12th USENIX Symposium on Networked Systems Design and Implementation (NSDI '15)},
-  pages     = {333--349},
+  pages     = {469--483},
   year      = {2015},
   publisher = {USENIX Association},
   url       = {https://www.usenix.org/conference/nsdi15/technical-sessions/presentation/fogel}
 }
 
 @article{benjamini1995fdr,
-  author    = {Yoav Benjamini and Yitzhak Hochberg},
+  author    = {Yoav Benjamini and Yosef Hochberg},
   title     = {Controlling the False Discovery Rate: A Practical and Powerful Approach to Multiple Testing},
   journal   = {Journal of the Royal Statistical Society: Series B (Methodological)},
   volume    = {57},
@@ -439,4 +336,3 @@
   year      = {1995},
   doi       = {10.1111/j.2517-6161.1995.tb02031.x}
 }
-

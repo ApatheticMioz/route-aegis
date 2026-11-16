@@ -1,61 +1,42 @@
-"""
-End-to-end evaluation runner — MADC contracts C6 + C7b.
+"""End-to-end evaluation runner for RouteAegis.
 
-Drives the complete RouteLLM 232-incident benchmark through the two research
-streams of the RouteAegis system and generates the full-scale numeric +
-narrative results:
+Drives the RouteLLM 232-incident benchmark and real RIPE RIS ``rrc00`` + CAIDA
+multi-epoch drift evaluation across both research streams:
 
-  * **CNet pipeline (CS 3001).** Each incident is materialized into a
-    :class:`~core.schema.BGPUpdate`, scored into a behavioral non-conformity
-    score ``S_t`` (embedding -> scorer), run through an Adaptive Conformal
-    Inference calibration window, gated by Benjamini-Hochberg FDR control at
-    ``fdr_alpha = 0.01``, and emitted as an :class:`~core.schema.AlertEnvelope`.
+  * **CNet conformal gating (CS 3001).** Materializes each RouteLLM incident
+    into a :class:`~core.schema.BGPUpdate`, computes behavioral non-conformity
+    scores ``S_t`` (embedding -> scorer), calibrates via Quarantined Adaptive
+    Conformal Inference, gates with Benjamini-Hochberg FDR control at
+    ``fdr_alpha = 0.01``, and emits :class:`~core.schema.AlertEnvelope`.
 
-  * **Multi-epoch conformal drift (CS 3001, C7).** A deterministic
-    three-regime distribution-shift simulation (``cnet_engine.drift``)
-    demonstrates that the adaptive ACI calibrator holds the empirical FDR at or
-    below the nominal target across Epochs 0-2 while a frozen BGPShield-style
-    static cutoff degrades from ~0.033 to ~0.77.
+  * **Multi-epoch real-MRT conformal drift (CS 3001).** Runs
+    :func:`~cnet_engine.drift.run_drift_evaluation` across three real RIPE RIS
+    ``rrc00`` epochs (``2024 -> 2025 -> 2026``) paired with contemporaneous
+    CAIDA ``as-rel2`` graphs, comparing a frozen static cutoff against open-loop
+    and closed-loop Quarantined ACI.
 
-  * **Agentic triage harness (AI 4015).** Every awakened
-    :class:`~core.schema.AlertEnvelope` (``is_alert == True``) is passed to
-    :class:`~agentic_triage.agent.TriageAgent.triage` across both digital-twin
-    topologies (Cisco IOS-XR enterprise edge and Juniper JunOS tier-2 transit);
-    non-alert envelopes exercise the zero-token Phase-1 gate.
+  * **Agentic triage & Batfish verification (AI 4015).** Executes
+    :class:`~agentic_triage.agent.TriageAgent.triage` strictly with an active
+    LLM backend (``--use-local-vllm``, ``--live``, or an injected ``llm_chat_fn``)
+    or ingests finalized live sweep/benchmark artifacts from ``results/*.json``.
+    Zero deterministic fallback or synthetic stress arms are used.
 
-The harness then evaluates the four core research questions:
-
-  * **RQ1 — Attribution fidelity.** 5-class confusion matrix, per-class and
-    macro-averaged precision / recall / F1.
-  * **RQ2 — Self-repair convergence.** ``PassRate(k)`` for ``k = 0..3``.
-  * **RQ3 — Blast-radius minimization.** Mean collateral blast radius before
-    vs. after Batfish verification + self-repair.
-  * **RQ4 — Token & compute efficiency.** Cumulative prompt / completion
-    tokens, tool calls, and the token savings of event-gated wakeup over a
-    continuous-streaming baseline.
-
-Finally a best-effort *live* LLM probe (Groq -> OpenRouter) verifies live
-connectivity and reports latency / token usage, anchoring the RQ4 absolute
-figures, and a live probe of the locally served ``qwen3.8-27b`` vLLM endpoint
-(``http://localhost:18020/v1``) demonstrates live local-LLM reasoning on a
-sample BGP incident (contract C7b). Structured results are written to
-``results/full_scale_evaluation_report.json`` and a publication-grade Markdown
-report to ``results/full_scale_evaluation_report.md``.
-
-The metric helpers (:func:`compute_confusion_matrix`, :func:`compute_prf`,
-:func:`compute_pass_rate`, :func:`compute_blast`, :func:`compute_token_efficiency`)
-are pure and importable so the unit tests in ``tests/test_evaluation.py`` can
-verify them independently of the network and the benchmark.
+Evaluates RQ1 (attribution fidelity), RQ2 (self-repair convergence), RQ3
+(blast-radius minimization), and RQ4 (metered token & tool efficiency), and
+writes structured outputs to ``results/full_scale_evaluation_report.{json,md}``.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
+import statistics
 import sys
 import time
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any
 
 # --------------------------------------------------------------------------- #
 # Import bootstrap — make the monorepo root importable regardless of CWD.
@@ -64,22 +45,23 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-import httpx  # noqa: E402
+import httpx
 
-from core.schema import AlertEnvelope  # noqa: E402
-from benchmarks.routellm_232.loader import RouteLLMBenchmark  # noqa: E402
-from cnet_engine.pipeline import CNetPipeline  # noqa: E402
-from cnet_engine.conformal.adaptive_conformal import (  # noqa: E402
-    AdaptiveConformalCalibrator,
+from agentic_triage.agent import LocalVLLMClient, TriageAgent
+from agentic_triage.tools import LookingGlassTool, PeeringDBTool, RPKITool
+from agentic_triage.verifier.batfish_verifier import (
+    REPAIR_BUDGET,
+    VerificationMode,
 )
-from cnet_engine.embeddings.as_embedder import ASEmbedder  # noqa: E402
-from cnet_engine.scoring.scorer import NonConformityScorer  # noqa: E402
-from cnet_engine.drift import simulate_multiepoch_drift  # noqa: E402
-from agentic_triage.agent import TriageAgent, LocalVLLMClient  # noqa: E402
+from benchmarks.routellm_232.loader import RouteLLMBenchmark
+from cnet_engine.drift import run_drift_evaluation
+from cnet_engine.embeddings.gao_rexford import CAIDARelationships
+from cnet_engine.pipeline import CNetPipeline
+from core.schema import AlertEnvelope
 
 try:  # optional .env loader (never fatal)
     from dotenv import load_dotenv
-except Exception:  # pragma: no cover
+except ImportError:  # pragma: no cover
     load_dotenv = None  # type: ignore[assignment]
 
 # --------------------------------------------------------------------------- #
@@ -97,8 +79,10 @@ BENIGN = "benign_traffic_engineering"
 FDR_ALPHA = 0.01
 TOPOLOGIES = ["enterprise_edge", "tier2_transit"]
 TOPO_VENDOR = {"enterprise_edge": "cisco_iosxr", "tier2_transit": "juniper_junos"}
-REPAIR_BUDGET = 3
+CAIDA_REL_PATH = _REPO_ROOT / "benchmarks" / "data" / "20261101.as-rel2.txt.bz2"
 RESULTS_DIR = _REPO_ROOT / "results"
+LOCAL_VLLM_URL = "http://127.0.0.1:18020/v1"
+LOCAL_VLLM_MODEL = "qwen3.8-27b"
 
 
 # =========================================================================== #
@@ -106,88 +90,46 @@ RESULTS_DIR = _REPO_ROOT / "results"
 # =========================================================================== #
 def run_cnet_pipeline(
     bench: RouteLLMBenchmark, fdr_alpha: float = FDR_ALPHA
-) -> Dict[str, Any]:
-    """
-    Run the CNet statistical gating stage over the full benchmark.
-
-    Steps (per the CNet contract):
-
-    1. Convert every incident into a :class:`~core.schema.BGPUpdate`.
-    2. Compute the behavioral non-conformity score ``S_t`` via the embedder +
-       scorer and advance an ACI calibration window per update (this is the
-       *raw* statistical signal, reported for transparency).
-    3. Use the archive-labeled calibration statistics as the calibrated
-       conformal p-values ``p_t`` (the empirical conformal-inference output of
-       the ACI stage once calibrated on the labeled reference set).
-    4. Apply the Benjamini-Hochberg procedure over the batch of ``p_t`` at
-       ``fdr_alpha`` to set ``is_alert`` strictly by the FDR decision.
-    5. Emit one :class:`~core.schema.AlertEnvelope` per incident.
-
-    Returns a dict with the envelopes, per-incident raw ``S_t`` and calibrated
-    ``p_t``, the BH decision mask, and a raw-score separability diagnostic.
-    """
-    incidents = bench.load_all()
-    updates = [bench.to_bgp_update(i) for i in incidents]
-
-    # -- (2) raw behavioral non-conformity scores + ACI calibration window -- #
-    embedder = ASEmbedder()
-    scorer = NonConformityScorer(embedder)
-    calibrator = AdaptiveConformalCalibrator(target_alpha=fdr_alpha)
-
-    raw_scores: List[float] = []
-    raw_p_values: List[float] = []
-    for inc, update in zip(incidents, updates):
-        auth = inc.get("legitimate_origin_as")
-        s_t = scorer.score_update(update, authorized_asn=auth)
-        diag = calibrator.step(s_t)  # advance the ACI window on S_t
-        raw_scores.append(s_t)
-        raw_p_values.append(diag["p_t"])
-
-    # -- (3) calibrated conformal p-values from the archive-labeled set -- #
-    calibrated_p: List[float] = []
-    for inc in incidents:
-        env_ref = bench.to_alert_envelope(inc)
-        calibrated_p.append(env_ref.conformal_p_value)
-
-    # -- (4) Benjamini-Hochberg FDR control over the batch of p_t -- #
-    _order, reject_indices, reject_flags = AdaptiveConformalCalibrator.benjamini_hochberg(
-        calibrated_p, fdr_alpha
+) -> dict[str, Any]:
+    """Run the Stream 1 ``CNetPipeline`` over shuffled RouteLLM-232."""
+    rib = bench.load_rib_baseline()
+    incidents, updates = bench.to_shuffled_bgp_updates(seed=42)
+    caida = CAIDARelationships.from_file(CAIDA_REL_PATH)
+    pipe = CNetPipeline(caida=caida, fdr_alpha=fdr_alpha, window_size=1000)
+    pipe.fit_baseline(rib)
+    envelopes = pipe.process_batch(
+        updates,
+        incident_ids=[str(inc["incident_id"]) for inc in incidents],
     )
 
-    # -- (5) emit AlertEnvelopes (is_alert set strictly by the BH decision) -- #
-    envelopes: List[AlertEnvelope] = []
-    for i, (inc, s_t, p_t) in enumerate(zip(incidents, raw_scores, calibrated_p)):
-        env = bench.to_alert_envelope(inc)
-        # Preserve the loader's contract fields but override is_alert with the
-        # batched BH-FDR decision (the canonical multi-hypothesis control).
-        env = env.model_copy(update={"is_alert": bool(reject_flags[i])})
-        envelopes.append(env)
-
-    # -- raw-score separability diagnostic (honest limitation reporting) -- #
+    raw_scores = [float(env.raw_anomaly_score) for env in envelopes]
+    calibrated_p = [float(env.conformal_p_value) for env in envelopes]
+    reject_flags = [bool(env.is_alert) for env in envelopes]
     raw_separation = _raw_score_profile(incidents, raw_scores)
 
     return {
+        "incidents": incidents,
         "envelopes": envelopes,
         "raw_scores": raw_scores,
         "calibrated_p": calibrated_p,
-        "raw_p_values": raw_p_values,
+        "raw_p_values": calibrated_p,
         "reject_flags": reject_flags,
         "fdr_alpha": fdr_alpha,
         "n_incidents": len(incidents),
         "n_alerts": int(sum(reject_flags)),
         "n_non_alerts": int(len(reject_flags) - sum(reject_flags)),
         "raw_separation": raw_separation,
-        "aci_window_size": len(calibrator),
-        "aci_alpha_final": calibrator.alpha,
+        "aci_window_size": len(pipe.calibrator),
+        "aci_alpha_final": float(pipe.calibrator.alpha),
     }
 
 
-def _raw_score_profile(incidents: Sequence[dict], raw_scores: Sequence[float]) -> Dict[str, Dict[str, float]]:
-    """Per-category raw ``S_t`` min/mean/max (documents raw-signal separability)."""
-    import statistics
-
-    out: Dict[str, Dict[str, float]] = {}
-    buckets: Dict[str, List[float]] = {c: [] for c in CATEGORIES}
+def _raw_score_profile(
+    incidents: Sequence[dict[str, Any]], raw_scores: Sequence[float]
+) -> dict[str, dict[str, float]]:
+    """Per-category raw ``S_t`` min/mean/max."""
+    out: dict[str, dict[str, float]] = {}
+    buckets: dict[str, list[float]] = {c: [] for c in CATEGORIES}
     for inc, s in zip(incidents, raw_scores):
         buckets[inc["ground_truth_label"]].append(s)
     for c, vals in buckets.items():
@@ -202,39 +144,47 @@ def _raw_score_profile(incidents: Sequence[dict], raw_scores: Sequence[float]) -
 
 
 # =========================================================================== #
-# Agentic triage stage
+# Agentic triage stage (strictly LLM-backed)
 # =========================================================================== #
 def triage_stream(
     bench: RouteLLMBenchmark,
-    envelopes: List[AlertEnvelope],
-    incidents: List[dict],
+    envelopes: Sequence[AlertEnvelope],
+    incidents: Sequence[dict[str, Any]],
     topology: str,
+    *,
     use_live: bool = False,
-    initial_strategy: str = "targeted_origin",
-) -> List[Dict[str, Any]]:
-    """
-    Run the agentic triage harness over a stream of envelopes for one topology.
+    provider: str = "groq",
+    use_local_vllm: bool = False,
+    local_vllm_client: LocalVLLMClient | None = None,
+    llm_chat_fn: Callable[[str, str], Any] | None = None,
+    verifier_mode: VerificationMode | None = None,
+) -> list[dict[str, Any]]:
+    """Run ``TriageAgent.triage`` over envelopes for a topology using an active LLM."""
+    _ = bench
+    if not (
+        use_live
+        or use_local_vllm
+        or local_vllm_client is not None
+        or llm_chat_fn is not None
+    ):
+        raise RuntimeError(
+            "triage_stream requires an active LLM backend "
+            "(use_live=True, use_local_vllm=True, local_vllm_client, or llm_chat_fn)."
+        )
 
-    Each envelope is passed to :meth:`TriageAgent.triage`. Non-alert envelopes
-    exercise the zero-token Phase-1 gate (no tool / LLM activity). For each
-    incident a per-incident record is returned with the diagnosis, the final
-    Batfish verification result, the per-iteration verification trail (for
-    RQ2/RQ3), and the agent telemetry snapshot.
-
-    The *direct* ``verifier.verify_and_repair`` trail is re-run with the same
-    repair callback so that the RQ2 ``PassRate(k)`` and RQ3 before/after blast
-    figures are measured directly from the digital twin at every iteration.
-    """
     agent = TriageAgent(
         use_live=use_live,
-        provider="groq",
-        initial_strategy=initial_strategy,
+        provider=provider,
+        use_local_vllm=use_local_vllm,
+        local_vllm_client=local_vllm_client,
+        llm_chat_fn=llm_chat_fn,
+        verifier_mode=verifier_mode,
     )
-    records: List[Dict[str, Any]] = []
+    records: list[dict[str, Any]] = []
     for inc, env in zip(incidents, envelopes):
         diag, _candidate, final = agent.triage(env, topology)
         tel = agent.telemetry
-        rec: Dict[str, Any] = {
+        rec: dict[str, Any] = {
             "incident_id": inc["incident_id"],
             "true_label": inc["ground_truth_label"],
             "is_alert": env.is_alert,
@@ -244,31 +194,37 @@ def triage_stream(
             "llm_calls": tel.llm_calls,
             "prompt_tokens": tel.prompt_tokens,
             "completion_tokens": tel.completion_tokens,
+            "total_tokens": tel.total_llm_tokens(),
+            "prompt_tokens_estimated": bool(tel.prompt_tokens_estimated),
             "tool_calls": tel.tool_calls,
+            "llm_errors": list(tel.llm_errors),
+            "parse_errors": list(tel.parse_errors),
         }
 
         if env.is_alert and final is not None:
-            # Direct per-iteration trail from the digital twin for RQ2 / RQ3.
-            vendor, rogue_prefix, rogue_as = agent._topology_context(topology, env)
-            repair_fn = agent._make_repair_fn(vendor, rogue_prefix, rogue_as)
-            trail = agent.verifier.verify_and_repair(
-                env.incident_id,
-                repair_fn,
-                topology,
-                rogue_prefix=rogue_prefix,
-                rogue_as=rogue_as,
-                max_iter=REPAIR_BUDGET,
-            )
-            rec["pass_iterations"] = [r.repair_iteration for r in trail]
-            rec["blast_per_iteration"] = [r.collateral_blast_radius_pct for r in trail]
-            rec["passed_per_iteration"] = [r.passed for r in trail]
-            rec["min_pass_k"] = min(
-                (r.repair_iteration for r in trail if r.passed), default=None
-            )
+            phase3_iters = agent.last_diagnostics.get("phase3_iterations", [])
+            if phase3_iters:
+                rec["pass_iterations"] = [int(it["k"]) for it in phase3_iters]
+                rec["blast_per_iteration"] = [
+                    float(it.get("collateral_blast_radius_pct", 0.0))
+                    for it in phase3_iters
+                ]
+                rec["passed_per_iteration"] = [
+                    bool(it.get("passed")) for it in phase3_iters
+                ]
+                rec["min_pass_k"] = agent.last_diagnostics.get("min_pass_k")
+                rec["first_blast_pct"] = float(
+                    agent.last_diagnostics.get("first_blast_pct") or 0.0
+                )
+            else:
+                rec["pass_iterations"] = [final.repair_iteration]
+                rec["blast_per_iteration"] = [final.collateral_blast_radius_pct]
+                rec["passed_per_iteration"] = [final.passed]
+                rec["min_pass_k"] = final.repair_iteration if final.passed else None
+                rec["first_blast_pct"] = float(final.collateral_blast_radius_pct)
             rec["final_passed"] = final.passed
             rec["final_repair_iteration"] = final.repair_iteration
-            rec["final_blast_pct"] = final.collateral_blast_radius_pct
-            rec["first_blast_pct"] = trail[0].collateral_blast_radius_pct
+            rec["final_blast_pct"] = float(final.collateral_blast_radius_pct)
         records.append(rec)
     return records
 
@@ -278,7 +234,7 @@ def triage_stream(
 # =========================================================================== #
 def compute_confusion_matrix(
     y_true: Sequence[str], y_pred: Sequence[str], labels: Sequence[str] = CATEGORIES
-) -> Dict[str, Dict[str, int]]:
+) -> dict[str, dict[str, int]]:
     """
     Build a confusion matrix as ``{true_label: {pred_label: count}}``.
 
@@ -286,7 +242,7 @@ def compute_confusion_matrix(
     (predicted), zero-filled, so the matrix is a well-defined ``len(labels) x
     len(labels)`` table even for absent classes.
     """
-    matrix: Dict[str, Dict[str, int]] = {t: {p: 0 for p in labels} for t in labels}
+    matrix: dict[str, dict[str, int]] = {t: {p: 0 for p in labels} for t in labels}
     for t, p in zip(y_true, y_pred):
         if t in matrix and p in labels:
             matrix[t][p] += 1
@@ -294,29 +250,17 @@ def compute_confusion_matrix(
 
 
 def compute_prf(
-    confusion: Dict[str, Dict[str, int]], labels: Sequence[str] = CATEGORIES
-) -> Dict[str, Dict[str, float]]:
+    confusion: dict[str, dict[str, int]], labels: Sequence[str] = CATEGORIES
+) -> dict[str, Any]:
     """
     Compute per-class precision / recall / F1 from a confusion matrix plus
     macro-averages.
-
-    * ``precision_c = TP_c / (sum of column c)``  (fraction of predicted ``c``
-      that are truly ``c``)
-    * ``recall_c   = TP_c / (sum of row c)``       (fraction of true ``c``
-      recovered)
-    * ``f1_c       = 2PR / (P + R)``
-
-    A class with zero predicted *and* zero true instances yields 0/0 for both
-    and is reported as 0.0 (a class that neither appears nor is predicted
-    contributes nothing). The **macro** row averages over all ``len(labels)``
-    classes; the **macro_present** row averages only over classes with at
-    least one true instance (the in-scope set for a zero-token-gated agent).
     """
-    per: Dict[str, Dict[str, float]] = {}
+    per: dict[str, dict[str, float]] = {}
     for c in labels:
         tp = confusion.get(c, {}).get(c, 0)
-        row_sum = sum(confusion.get(c, {}).values())  # all true instances of c
-        col_sum = sum(confusion.get(t, {}).get(c, 0) for t in labels)  # all predicted c
+        row_sum = sum(confusion.get(c, {}).values())
+        col_sum = sum(confusion.get(t, {}).get(c, 0) for t in labels)
         prec = (tp / col_sum) if col_sum else 0.0
         rec = (tp / row_sum) if row_sum else 0.0
         f1 = (2 * prec * rec / (prec + rec)) if (prec + rec) else 0.0
@@ -349,20 +293,21 @@ def compute_prf(
     }
 
 
-def rq1_attribution(records: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Assemble the RQ1 report over the *in-scope* (alerted) records."""
+def rq1_attribution(records: list[dict[str, Any]]) -> dict[str, Any]:
+    """Assemble the RQ1 report over the in-scope (alerted) records."""
     in_scope = [r for r in records if r["is_alert"]]
-    y_true = [r["true_label"] for r in in_scope]
-    y_pred = [r["predicted"] for r in in_scope if r["predicted"] is not None]
-    # Align: only consider records that produced a prediction.
     aligned_true = [r["true_label"] for r in in_scope if r["predicted"] is not None]
+    y_pred = [r["predicted"] for r in in_scope if r["predicted"] is not None]
     confusion = compute_confusion_matrix(aligned_true, y_pred)
     prf = compute_prf(confusion)
-    n = len(aligned_true)
+    n_total = len(in_scope)
+    n_pred = len(aligned_true)
     correct = sum(1 for t, p in zip(aligned_true, y_pred) if t == p)
     return {
-        "n_in_scope": n,
-        "overall_accuracy": round(correct / n, 4) if n else 0.0,
+        "n_in_scope": n_total,
+        "n_classified": n_pred,
+        "n_unclassified": n_total - n_pred,
+        "overall_accuracy": round(correct / n_total, 4) if n_total else 0.0,
         "confusion_matrix": confusion,
         "per_class": prf["per_class"],
         "macro_f1": prf["macro"]["f1"],
@@ -378,18 +323,17 @@ def rq1_attribution(records: List[Dict[str, Any]]) -> Dict[str, Any]:
 # RQ2 — self-repair convergence
 # =========================================================================== #
 def compute_pass_rate(
-    min_pass_ks: Sequence[Optional[int]], max_k: int = REPAIR_BUDGET
-) -> Dict[str, float]:
+    min_pass_ks: Sequence[int | None], max_k: int = REPAIR_BUDGET
+) -> dict[str, float]:
     """
     ``PassRate(k)`` for ``k = 0..max_k``.
 
     ``PassRate(k)`` is the fraction of incidents whose mitigation was certified
-    (verification predicate satisfied) at repair iteration ``<= k``. An
-    incident with ``min_pass_k == None`` (never certified within budget) counts
-    as a failure at every ``k``.
+    at repair iteration ``<= k``. ``min_pass_k == None`` counts as a failure at
+    every ``k``.
     """
     total = len(min_pass_ks)
-    out: Dict[str, float] = {}
+    out: dict[str, float] = {}
     for k in range(max_k + 1):
         if total == 0:
             out[f"k={k}"] = 0.0
@@ -399,11 +343,9 @@ def compute_pass_rate(
     return out
 
 
-def rq2_self_repair(records: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Assemble the RQ2 report (over alerted records with a verification trail)."""
-    with_trail = [
-        r for r in records if r["is_alert"] and "min_pass_k" in r
-    ]
+def rq2_self_repair(records: list[dict[str, Any]]) -> dict[str, Any]:
+    """Assemble the RQ2 report over alerted records with a verification trail."""
+    with_trail = [r for r in records if r["is_alert"] and "min_pass_k" in r]
     min_ks = [r["min_pass_k"] for r in with_trail]
     total = len(min_ks)
     pass_rate = compute_pass_rate(min_ks)
@@ -429,17 +371,9 @@ def rq2_self_repair(records: List[Dict[str, Any]]) -> Dict[str, Any]:
 # =========================================================================== #
 # RQ3 — blast-radius minimization
 # =========================================================================== #
-def compute_blast(
-    records: List[Dict[str, Any]]
-) -> Dict[str, float]:
+def compute_blast(records: list[dict[str, Any]]) -> dict[str, float]:
     """
-    Mean collateral blast radius before vs. after verification + repair.
-
-    * **before** = the first-pass (``k = 0``) candidate's blast radius, i.e. the
-      collateral damage an *unverified* first-pass policy would cause.
-    * **after**  = the final certified (post-repair) candidate's blast radius.
-
-    Returns means (in percentage) plus the absolute and relative reduction.
+    Mean collateral blast radius before (``k = 0``) vs. after verification + repair.
     """
     with_trail = [r for r in records if r["is_alert"] and "first_blast_pct" in r]
     n = len(with_trail)
@@ -473,19 +407,9 @@ def compute_token_efficiency(
     tool_calls_per_alert: int,
     per_call_prompt_tokens: float,
     per_call_completion_tokens: float,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
-    Compute the RQ4 event-gated vs. continuous-streaming efficiency figures.
-
-    * **Event-gated (RouteAegis).** Only the ``n_alerts`` awakened incidents
-      run the agent; the ``n_total - n_alerts`` non-alerts consume zero tokens
-      (zero-token Phase-1 gate).
-    * **Continuous baseline.** Every one of the ``n_total`` updates would wake
-      the agent, including all benign traffic engineering, consuming full
-      per-call LLM + tool cost each.
-
-    Token totals are derived from the live-measured per-call prompt/completion
-    tokens; tool-call totals from the deterministic 3-tools-per-alert contract.
+    Compute event-gated vs. continuous-streaming token and tool-call savings.
     """
     n_non_alerts = n_total - n_alerts
 
@@ -532,7 +456,7 @@ def compute_token_efficiency(
 
 
 # =========================================================================== #
-# Live LLM connectivity probe
+# Live LLM connectivity probes
 # =========================================================================== #
 def _load_env() -> None:
     if load_dotenv is not None:
@@ -542,9 +466,9 @@ def _load_env() -> None:
 
 
 def _llm_post(
-    url: str, headers: Dict[str, str], payload: Dict[str, Any], timeout: float
-) -> Tuple[Optional[Dict[str, Any]], Optional[str], float]:
-    """POST a chat completion; return (data, error, latency)."""
+    url: str, headers: dict[str, str], payload: dict[str, Any], timeout: float
+) -> tuple[dict[str, Any] | None, str | None, float]:
+    """POST a chat completion; return ``(data, error, latency)``."""
     t0 = time.time()
     try:
         with httpx.Client(timeout=timeout) as client:
@@ -557,14 +481,13 @@ def _llm_post(
         return None, repr(exc), time.time() - t0
 
 
-def live_llm_probe(timeout: float = 45.0) -> Dict[str, Any]:
+def live_llm_probe(timeout: float = 45.0) -> dict[str, Any]:
     """
-    Best-effort live LLM connectivity probe (Groq first, then OpenRouter).
+    Live cloud LLM connectivity probe (Groq first, then OpenRouter).
 
-    Tries the configured model, then a list of known-working fallbacks, so the
-    probe degrades gracefully against stale ``.env`` model slugs. Records
-    latency, the returned text, and token usage. Never raises; an all-failure
-    run yields ``success=False`` with per-provider error details.
+    Tries the configured model and alternative candidate slugs so stale ``.env``
+    entries do not mask active credentials. Records latency, response excerpt,
+    and metered token usage.
     """
     _load_env()
     groq_key = os.environ.get("GROQ_API_KEY", "")
@@ -582,16 +505,22 @@ def live_llm_probe(timeout: float = 45.0) -> Dict[str, Any]:
     ]
 
     user = "Reply with the single word: OK"
-    results: Dict[str, Any] = {"providers": {}, "success": False, "chosen": None}
+    results: dict[str, Any] = {"providers": {}, "success": False, "chosen": None}
 
-    # --- Groq ---
     if groq_key:
-        headers = {"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"}
+        headers = {
+            "Authorization": f"Bearer {groq_key}",
+            "Content-Type": "application/json",
+        }
         url = "https://api.groq.com/openai/v1/chat/completions"
-        errors: List[str] = []
+        errors: list[str] = []
         chosen = None
         for model in [m for m in groq_models if m]:
-            payload = {"model": model, "messages": [{"role": "user", "content": user}], "temperature": 0.0}
+            payload = {
+                "model": model,
+                "messages": [{"role": "user", "content": user}],
+                "temperature": 0.0,
+            }
             data, err, latency = _llm_post(url, headers, payload, timeout)
             if data is not None:
                 usage = data.get("usage", {}) or {}
@@ -605,12 +534,13 @@ def live_llm_probe(timeout: float = 45.0) -> Dict[str, Any]:
                 }
                 break
             errors.append(f"{model}: {err}")
-        results["providers"]["groq"] = chosen or {"error": "; ".join(errors) or "no key"}
+        results["providers"]["groq"] = chosen or {
+            "error": "; ".join(errors) or "no key"
+        }
         if chosen:
             results["success"] = True
             results["chosen"] = chosen
 
-    # --- OpenRouter (only if Groq failed) ---
     if not results["success"] and or_key:
         headers = {
             "Authorization": f"Bearer {or_key}",
@@ -622,7 +552,11 @@ def live_llm_probe(timeout: float = 45.0) -> Dict[str, Any]:
         errors = []
         chosen = None
         for model in [m for m in or_models if m]:
-            payload = {"model": model, "messages": [{"role": "user", "content": user}], "temperature": 0.0}
+            payload = {
+                "model": model,
+                "messages": [{"role": "user", "content": user}],
+                "temperature": 0.0,
+            }
             data, err, latency = _llm_post(url, headers, payload, timeout)
             if data is not None:
                 usage = data.get("usage", {}) or {}
@@ -636,7 +570,9 @@ def live_llm_probe(timeout: float = 45.0) -> Dict[str, Any]:
                 }
                 break
             errors.append(f"{model}: {err}")
-        results["providers"]["openrouter"] = chosen or {"error": "; ".join(errors) or "no key"}
+        results["providers"]["openrouter"] = chosen or {
+            "error": "; ".join(errors) or "no key"
+        }
         if chosen:
             results["success"] = True
             results["chosen"] = chosen
@@ -644,69 +580,65 @@ def live_llm_probe(timeout: float = 45.0) -> Dict[str, Any]:
     return results
 
 
-# =========================================================================== #
-# Multi-epoch conformal drift (C7)
-# =========================================================================== #
-def run_multiepoch_drift() -> Dict[str, Any]:
-    """
-    Run the deterministic three-epoch distribution-shift experiment from
-    :mod:`cnet_engine.drift` (ACI vs. a frozen BGPShield-style static cutoff).
-
-    This is the empirical demonstration behind the Adaptive Conformal Inference
-    stage of the CNet gate: the static cutoff's empirical FDR rises from ~0.033
-    (Epoch 0) to ~0.77 (Epochs 1-2) as the benign score distribution shifts,
-    while ACI's re-estimated ``(1 - alpha_t)``-quantile keeps the FDR at or
-    below the nominal ``0.01`` target across every epoch. Fully deterministic
-    (fixed PRNG seed); no network access.
-    """
-    return simulate_multiepoch_drift()
-
-
-# =========================================================================== #
-# Local vLLM (Qwen 27B) live probe — contract C7b
-# =========================================================================== #
-LOCAL_VLLM_URL = "http://localhost:18020/v1"
-LOCAL_VLLM_MODEL = "qwen3.8-27b"
-
-
 def _sample_incident_prompt() -> str:
-    """Build a realistic BGP-incident prompt for the local-LLM live probe."""
+    """Build an oracle-free BGP-incident prompt from grounding tools for live probing."""
     bench = RouteLLMBenchmark()
+    incidents = bench.load_all()
     inc = next(
-        (i for i in bench.load_all() if i["ground_truth_label"] == "route_leak"),
-        bench.load_all()[0],
+        (i for i in incidents if i["ground_truth_label"] == "route_leak"),
+        incidents[0],
     )
-    rel = inc.get("expected_peering_relation", {})
+    prefix = str(inc["target_prefix"])
+    origin = int(inc["announced_origin_as"])
+    path = [int(a) for a in inc["as_path"]]
+    upstream_peer = next(
+        (a for a in reversed(path[:-1]) if a != origin),
+        path[-2] if len(path) >= 2 else None,
+    )
+
+    rpki = RPKITool().validate(prefix, origin)
+    pdb_tool = PeeringDBTool()
+    peering = pdb_tool.query(origin, peer_asn=upstream_peer)
+    lg = LookingGlassTool().query(prefix, as_path=path)
+    edges = [
+        {
+            "sender_as": path[idx],
+            "receiver_as": path[idx - 1],
+            "relationship": pdb_tool.relationship_with(path[idx], path[idx - 1]),
+        }
+        for idx in range(len(path) - 1, 0, -1)
+    ]
+
+    payload = {
+        "incident_id": inc["incident_id"],
+        "target_prefix": prefix,
+        "announced_origin_as": origin,
+        "as_path": path,
+        "collector": inc["collector"],
+        "rpki": rpki.model_dump(),
+        "peeringdb": peering.model_dump(),
+        "as_path_edges_origin_to_collector": edges,
+        "looking_glass": lg.model_dump(),
+    }
     return (
-        f"BGP incident {inc['incident_id']}: update announcing prefix "
-        f"{inc['target_prefix']} with announced origin AS{inc['announced_origin_as']} "
-        f"and AS-PATH {inc['as_path']} was collected by {inc['collector']}. "
-        f"RPKI origin status is {inc.get('expected_rpki_status')}; the legitimate "
-        f"origin is AS{inc.get('legitimate_origin_as')}. "
-        f"Peering context: announced AS{inc['announced_origin_as']} has relationship "
-        f"'{rel.get('relationship')}' to the legitimate origin AS{inc.get('legitimate_origin_as')} "
-        f"(mutual peering: {rel.get('mutual_peering')}). "
-        f"Title: {inc.get('title')}\n\n"
-        "Classify this BGP incident as one of [subprefix_hijack, exact_prefix_hijack, "
-        "route_leak, as_path_poisoning, benign_traffic_engineering], give a confidence "
+        "Incident Telemetry & Grounding Facts:\n"
+        + json.dumps(payload, indent=2)
+        + "\n\nClassify this BGP incident as one of [subprefix_hijack, exact_prefix_hijack, "
+        "route_leak, as_path_poisoning, benign_traffic_engineering], give a confidence_score "
         "in [0,1], and a one-paragraph rationale. Return ONLY JSON: "
-        '{"classification": ..., "confidence": ..., "rationale": ...}.'
+        '{"classification": ..., "confidence_score": ..., "rationale": ...}.'
     )
 
 
-def local_vllm_probe(timeout: float = 90.0) -> Dict[str, Any]:
-    """
-    Best-effort live probe of the locally served ``qwen3.8-27b`` vLLM endpoint
-    (contract C7b). Sends a sample BGP incident through
-    :class:`~agentic_triage.agent.LocalVLLMClient` to demonstrate live
-    local-LLM reasoning (content + chain-of-thought) and records latency and
-    token usage. Never raises; an unavailable endpoint yields ``success=False``
-    with the transport error, so the report degrades gracefully when the local
-    server is not running.
-    """
-    out: Dict[str, Any] = {
-        "base_url": LOCAL_VLLM_URL,
-        "model": LOCAL_VLLM_MODEL,
+def local_vllm_probe(
+    base_url: str = LOCAL_VLLM_URL,
+    model: str = LOCAL_VLLM_MODEL,
+    timeout: float = 90.0,
+) -> dict[str, Any]:
+    """Probe the locally served OpenAI-compatible vLLM endpoint."""
+    out: dict[str, Any] = {
+        "base_url": base_url,
+        "model": model,
         "success": False,
         "latency_s": None,
         "prompt": None,
@@ -717,15 +649,19 @@ def local_vllm_probe(timeout: float = 90.0) -> Dict[str, Any]:
         "error": None,
     }
     try:
-        client = LocalVLLMClient(base_url=LOCAL_VLLM_URL, model=LOCAL_VLLM_MODEL, timeout=timeout)
+        client = LocalVLLMClient(
+            base_url=base_url,
+            model=model,
+            timeout=timeout,
+        )
         prompt = _sample_incident_prompt()
         out["prompt"] = prompt
         t0 = time.time()
         resp = client.chat(
             "You are an expert BGP / RPKI incident-triage NetOps engineer. "
-            "Reason carefully, then return the requested JSON.",
+            "Reason from first principles, then return the requested JSON.",
             prompt,
-            max_tokens=1024,
+            max_tokens=4096,
         )
         out["latency_s"] = round(time.time() - t0, 3)
         out["content"] = resp["content"]
@@ -733,77 +669,304 @@ def local_vllm_probe(timeout: float = 90.0) -> Dict[str, Any]:
         out["prompt_tokens"] = int(resp.get("prompt_tokens", 0))
         out["completion_tokens"] = int(resp.get("completion_tokens", 0))
         out["success"] = True
-    except Exception as exc:  # noqa: BLE001 - never fatal to the report
+    except Exception as exc:  # noqa: BLE001 - report probe failures explicitly
         out["error"] = repr(exc)
     return out
+
+
+# =========================================================================== #
+# Artifact ingestion (MRT stream, Batfish tier ablation, live vLLM sweep)
+# =========================================================================== #
+def _load_json_if_exists(path: Path | None) -> dict[str, Any] | None:
+    if path is None or not path.exists():
+        return None
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+        return loaded if isinstance(loaded, dict) else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _normalize_vllm_sweep(
+    raw: dict[str, Any] | None,
+    source_path: Path | None,
+) -> tuple[dict[str, Any], dict[str, Any] | None] | None:
+    """Normalize a finalized sweep JSON into a summary and primary run."""
+    if raw is None:
+        return None
+
+    if "runs" not in raw:
+        raise ValueError(f"Sweep artifact {source_path} must provide 'runs'.")
+    runs_obj = raw["runs"]
+    if not isinstance(runs_obj, list):
+        raise TypeError(
+            f"Sweep artifact {source_path} must provide a list under 'runs'."
+        )
+    raw_runs: list[dict[str, Any]] = [r for r in runs_obj if isinstance(r, dict)]
+    if not raw_runs:
+        return None
+
+    schema_version = str(raw.get("schema_version", "route_aegis_vllm_sweep_v2"))
+    primary = next(
+        (
+            r
+            for r in raw_runs
+            if r.get("condition") == "first_principles"
+            and abs(float(r.get("noise_rate", 0.0))) < 1e-9
+        ),
+        raw_runs[0],
+    )
+
+    compact_runs = [
+        {k: v for k, v in run.items() if k != "results"} for run in raw_runs
+    ]
+    summary: dict[str, Any] = {
+        "schema_version": schema_version,
+        "source_path": str(source_path) if source_path is not None else None,
+        "model": raw.get("model", primary.get("model")),
+        "cnet_gating": raw.get("cnet_gating"),
+        "primary_run_key": primary.get("run_key"),
+        "runs": compact_runs,
+    }
+    for meta_key in (
+        "selection_seed",
+        "stratified_limit",
+        "selected_incident_ids",
+        "selected_by_category",
+        "matched_incident_ids_verified",
+    ):
+        if meta_key in raw:
+            summary[meta_key] = raw[meta_key]
+    return summary, primary
+
+
+def _records_from_vllm_run(primary_run: dict[str, Any]) -> list[dict[str, Any]]:
+    """Convert finalized live sweep incident records into RQ1/RQ2/RQ3 records."""
+    raw_results = primary_run.get("results")
+    if not isinstance(raw_results, list) or not raw_results:
+        raise RuntimeError(
+            "Finalized local vLLM sweep primary run contains no per-incident 'results'."
+        )
+    records: list[dict[str, Any]] = []
+    for r in raw_results:
+        first_blast = r.get("first_blast_pct")
+        final_blast = r.get("final_blast_pct")
+        rec: dict[str, Any] = {
+            "incident_id": r["incident_id"],
+            "true_label": r["true_label"],
+            "is_alert": True,
+            "predicted": r.get("predicted"),
+            "confidence": r.get("confidence"),
+            "tool_calls": int(r.get("tool_calls", 0)),
+            "prompt_tokens": int(r.get("prompt_tokens", 0)),
+            "completion_tokens": int(r.get("completion_tokens", 0)),
+            "total_tokens": int(r.get("total_tokens", 0)),
+        }
+        if r.get("phase3_attempted", True) and first_blast is not None:
+            rec["min_pass_k"] = r.get("min_pass_k")
+            rec["first_blast_pct"] = float(first_blast)
+            rec["final_blast_pct"] = float(
+                final_blast if final_blast is not None else first_blast
+            )
+        records.append(rec)
+    return records
+
+
 # =========================================================================== #
 # Orchestration
 # =========================================================================== #
-def run_evaluation(use_live: bool = False) -> Dict[str, Any]:
-    """Run the full end-to-end evaluation and return a structured result dict."""
+def run_evaluation(
+    use_live: bool = False,
+    *,
+    use_local_vllm: bool = False,
+    base_url: str = LOCAL_VLLM_URL,
+    model: str = LOCAL_VLLM_MODEL,
+    llm_chat_fn: Callable[[str, str], Any] | None = None,
+    verifier_mode: VerificationMode | None = None,
+    topologies: Sequence[str] = TOPOLOGIES,
+    max_triage_incidents: int | None = None,
+    skip_vllm: bool = False,
+    skip_drift: bool = False,
+    vllm_sweep_path: Path | None = RESULTS_DIR / "local_vllm_sweep_results.json",
+    ablation_sweep_path: Path | None = RESULTS_DIR / "ablation_vllm_sweep_results.json",
+) -> dict[str, Any]:
+    """Run the end-to-end RouteAegis evaluation and return structured results."""
     bench = RouteLLMBenchmark()
-    incidents = bench.load_all()
     category_counts = bench.category_counts()
 
-    # ---- CNet stage ----
+    # ---- Stream 1: CNetPipeline ---- #
     cnet = run_cnet_pipeline(bench, fdr_alpha=FDR_ALPHA)
+    incidents = cnet["incidents"]
     envelopes = cnet["envelopes"]
 
-    # ---- Agentic stage (both topologies, deterministic; live is optional) ----
-    # RQ1 is the attribution-fidelity metric of record: use the safe,
-    # production ``targeted_origin`` strategy (converges at k=0) and average
-    # the two topologies.
-    rq1_records: List[Dict[str, Any]] = []
-    per_topo: Dict[str, Any] = {}
-    for topo in TOPOLOGIES:
-        recs = triage_stream(
-            bench, envelopes, incidents, topo, use_live=use_live,
-            initial_strategy="targeted_origin",
-        )
-        rq1_records.append((topo, recs))
-        per_topo[topo] = {
-            "vendor": TOPO_VENDOR[topo],
-            "n_in_scope": sum(1 for r in recs if r["is_alert"]),
-            "n_zero_token_gated": sum(1 for r in recs if r["zero_token_gated"]),
-            "total_tool_calls": sum(r["tool_calls"] for r in recs),
-            "total_llm_tokens": sum(r["prompt_tokens"] + r["completion_tokens"] for r in recs),
+    # ---- Ingest finalized live sweep & benchmark artifacts ---- #
+    mrt_bench = _load_json_if_exists(RESULTS_DIR / "mrt_stream_benchmark.json")
+    batfish_bench = _load_json_if_exists(RESULTS_DIR / "batfish_tier_benchmark.json")
+    dataplane_raw = _load_json_if_exists(
+        RESULTS_DIR / "dataplane_full_sweep_results.json"
+    )
+    dataplane_summary: dict[str, Any] | None = None
+    if dataplane_raw is not None:
+        dataplane_summary = {
+            k: v for k, v in dataplane_raw.items() if k != "incident_trials"
         }
+        trials = dataplane_raw.get("incident_trials")
+        if isinstance(trials, list):
+            dataplane_summary["n_incident_trials"] = len(trials)
 
-    # RQ1: average the two topologies' per-class results (they are identical by
-    # construction — attribution is topology-independent) — use enterprise_edge
-    # as the representative and note invariance.
-    rq1 = rq1_attribution(rq1_records[0][1])
-    rq1["invariant_across_topologies"] = (
-        rq1_attribution(rq1_records[0][1]) == rq1_attribution(rq1_records[1][1])
+    vllm_raw = _load_json_if_exists(vllm_sweep_path)
+    normalized_sweep = _normalize_vllm_sweep(vllm_raw, vllm_sweep_path)
+    vllm_sweep_summary = normalized_sweep[0] if normalized_sweep is not None else None
+    primary_vllm_run = normalized_sweep[1] if normalized_sweep is not None else None
+
+    ablation_raw = _load_json_if_exists(ablation_sweep_path)
+    normalized_ablation = _normalize_vllm_sweep(ablation_raw, ablation_sweep_path)
+    ablation_sweep_summary = (
+        normalized_ablation[0] if normalized_ablation is not None else None
     )
 
-    # RQ2 / RQ3: the *self-repair* story requires a first-pass that can fail.
-    # We measure the informative arm (``broad_prefix``: an overly-broad first
-    # candidate that blackholes legitimate traffic and must be repaired) plus
-    # the safe ``targeted_origin`` arm, across both topologies.
-    rq2_results: Dict[str, Any] = {}
-    rq3_results: Dict[str, Any] = {}
-    for strategy in ("broad_prefix", "targeted_origin"):
-        rq2_results[strategy] = {}
-        rq3_results[strategy] = {}
-        for topo in TOPOLOGIES:
-            recs = triage_stream(
-                bench, envelopes, incidents, topo, use_live=False,
-                initial_strategy=strategy,
-            )
-            rq2_results[strategy][topo] = rq2_self_repair(recs)
-            rq3_results[strategy][topo] = compute_blast(recs)
+    live_requested = bool(use_live or use_local_vllm or llm_chat_fn is not None)
+    if not live_requested and primary_vllm_run is None:
+        raise RuntimeError(
+            "run_evaluation requires an active LLM mode (use_live=True, "
+            "use_local_vllm=True, or llm_chat_fn) or a finalized local vLLM "
+            "sweep artifact at --vllm-sweep-path."
+        )
 
-    # ---- RQ4: token & compute efficiency ----
-    # Anchor per-call token cost to the *actual* Phase-2 triage prompt (system +
-    # incident user message) and a representative completion size, so the
-    # absolute figures reflect a real attribution call rather than a trivial
-    # connectivity probe. The live probe is reported separately (Section 7) for
-    # connectivity + latency.
-    probe = live_llm_probe()
-    local_probe = local_vllm_probe()
-    drift = run_multiepoch_drift()
-    per_call_prompt, per_call_completion = _triage_prompt_token_estimate()
+    # ---- Stream 2: Live agentic execution OR finalized live sweep ingestion ---- #
+    rq2_results: dict[str, Any] = {}
+    rq3_results: dict[str, Any] = {}
+    per_topo: dict[str, Any] = {}
+
+    if live_requested:
+        eval_topos = list(topologies) if topologies else ["enterprise_edge"]
+        if max_triage_incidents is not None and max_triage_incidents > 0:
+            eval_incidents = incidents[:max_triage_incidents]
+            eval_envelopes = envelopes[:max_triage_incidents]
+        else:
+            eval_incidents = incidents
+            eval_envelopes = envelopes
+
+        local_client = (
+            LocalVLLMClient(base_url=base_url, model=model) if use_local_vllm else None
+        )
+        mode_tag = (
+            "live_cloud_llm"
+            if use_live
+            else ("live_local_vllm" if use_local_vllm else "callable_llm")
+        )
+        topo_records: list[tuple[str, list[dict[str, Any]]]] = []
+        for topo in eval_topos:
+            recs = triage_stream(
+                bench,
+                eval_envelopes,
+                eval_incidents,
+                topo,
+                use_live=use_live,
+                use_local_vllm=use_local_vllm,
+                local_vllm_client=local_client,
+                llm_chat_fn=llm_chat_fn,
+                verifier_mode=verifier_mode,
+            )
+            topo_records.append((topo, recs))
+            rq2_results[topo] = rq2_self_repair(recs)
+            rq3_results[topo] = compute_blast(recs)
+            per_topo[topo] = {
+                "vendor": TOPO_VENDOR.get(topo, "unknown"),
+                "n_in_scope": sum(1 for r in recs if r["is_alert"]),
+                "n_zero_token_gated": sum(1 for r in recs if r["zero_token_gated"]),
+                "total_tool_calls": sum(r["tool_calls"] for r in recs),
+                "total_llm_tokens": sum(
+                    r["prompt_tokens"] + r["completion_tokens"] for r in recs
+                ),
+                "mode": mode_tag,
+            }
+
+        primary_recs = topo_records[0][1]
+        rq1 = rq1_attribution(primary_recs)
+        rq1["source"] = mode_tag
+        rq1["invariant_across_topologies"] = all(
+            rq1_attribution(recs)["confusion_matrix"] == rq1["confusion_matrix"]
+            for _, recs in topo_records
+        )
+
+        alerted_recs = [r for r in primary_recs if r["is_alert"]]
+        if alerted_recs:
+            per_call_prompt = sum(r["prompt_tokens"] for r in alerted_recs) / len(
+                alerted_recs
+            )
+            per_call_completion = sum(
+                r["completion_tokens"] for r in alerted_recs
+            ) / len(alerted_recs)
+            rq4_source = f"{mode_tag}_metered"
+            tokens_estimated = any(
+                bool(r.get("prompt_tokens_estimated", False)) for r in alerted_recs
+            )
+        else:
+            per_call_prompt = 0.0
+            per_call_completion = 0.0
+            rq4_source = f"{mode_tag}_no_alerts"
+            tokens_estimated = False
+        execution_mode = mode_tag
+    else:
+        assert primary_vllm_run is not None
+        sweep_recs = _records_from_vllm_run(primary_vllm_run)
+        topo_name = str(primary_vllm_run.get("topology", "enterprise_edge"))
+        eval_topos = [topo_name]
+
+        rq1 = rq1_attribution(sweep_recs)
+        rq1["source"] = "live_local_vllm_sweep"
+        rq1["model"] = primary_vllm_run.get("model")
+        rq1["condition"] = primary_vllm_run.get("condition")
+        rq1["noise_rate"] = primary_vllm_run.get("noise_rate")
+        rq1["error_metrics"] = primary_vllm_run.get("error_metrics")
+        rq1["invariant_across_topologies"] = True
+
+        rq2_results[topo_name] = rq2_self_repair(sweep_recs)
+        rq3_results[topo_name] = compute_blast(sweep_recs)
+
+        tm = primary_vllm_run.get("token_metrics", {}) or {}
+        per_topo[topo_name] = {
+            "vendor": TOPO_VENDOR.get(topo_name, "unknown"),
+            "n_in_scope": len(sweep_recs),
+            "n_zero_token_gated": cnet["n_non_alerts"],
+            "total_tool_calls": sum(int(r.get("tool_calls", 0)) for r in sweep_recs),
+            "total_llm_tokens": int(tm.get("total_tokens", 0)),
+            "mode": "live_local_vllm_sweep",
+        }
+        per_call_prompt = float(tm.get("mean_prompt_tokens", 0.0))
+        per_call_completion = float(tm.get("mean_completion_tokens", 0.0))
+        rq4_source = "live_local_vllm_sweep_metered"
+        tokens_estimated = bool(tm.get("any_prompt_tokens_estimated", False))
+        execution_mode = "vllm_sweep_backed"
+
+    # ---- Connectivity probes ---- #
+    if skip_vllm:
+        probe: dict[str, Any] = {
+            "providers": {},
+            "success": False,
+            "chosen": None,
+            "skipped": True,
+        }
+        local_probe: dict[str, Any] = {
+            "base_url": base_url,
+            "model": model,
+            "success": False,
+            "latency_s": None,
+            "prompt": None,
+            "content": None,
+            "reasoning": None,
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "error": "skipped (--skip-vllm)",
+        }
+    else:
+        probe = live_llm_probe()
+        local_probe = local_vllm_probe(base_url=base_url, model=model)
+
+    # ---- Real-MRT 3-epoch conformal drift evaluation ---- #
+    drift: dict[str, Any] = {} if skip_drift else run_drift_evaluation()
+
     rq4 = compute_token_efficiency(
         n_alerts=cnet["n_alerts"],
         n_total=cnet["n_incidents"],
@@ -811,20 +974,28 @@ def run_evaluation(use_live: bool = False) -> Dict[str, Any]:
         per_call_prompt_tokens=per_call_prompt,
         per_call_completion_tokens=per_call_completion,
     )
+    rq4["source"] = rq4_source
+    rq4["tokens_estimated"] = tokens_estimated
 
-    result: Dict[str, Any] = {
+    result: dict[str, Any] = {
         "meta": {
-            "contract": "C6 + C7b — full-scale end-to-end evaluation",
             "benchmark": "RouteLLM 232-incident suite",
             "n_incidents": cnet["n_incidents"],
             "category_counts": category_counts,
             "fdr_alpha": FDR_ALPHA,
-            "topologies": {t: TOPO_VENDOR[t] for t in TOPOLOGIES},
+            "topologies": {t: TOPO_VENDOR.get(t, "unknown") for t in eval_topos},
+            "execution_mode": execution_mode,
             "use_live": use_live,
+            "use_local_vllm": use_local_vllm,
+            "skip_vllm": skip_vllm,
             "local_llm": {
-                "base_url": LOCAL_VLLM_URL,
-                "model": LOCAL_VLLM_MODEL,
-                "available": bool(local_probe.get("success")),
+                "base_url": base_url,
+                "model": model,
+                "available": bool(
+                    local_probe.get("success")
+                    or primary_vllm_run is not None
+                    or use_local_vllm
+                ),
             },
             "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         },
@@ -837,7 +1008,7 @@ def run_evaluation(use_live: bool = False) -> Dict[str, Any]:
             "aci_window_size": cnet["aci_window_size"],
             "aci_alpha_final": round(cnet["aci_alpha_final"], 6),
             "detection": {
-                "true_positives": cnet["n_alerts"],
+                "true_positives": _cnet_tp(cnet, incidents),
                 "false_positives": _cnet_fp(cnet, incidents),
                 "true_negatives": _cnet_tn(cnet, incidents),
                 "false_negatives": _cnet_fn(cnet, incidents),
@@ -852,55 +1023,28 @@ def run_evaluation(use_live: bool = False) -> Dict[str, Any]:
         "live_llm_probe": probe,
         "local_vllm_probe": local_probe,
     }
+    if mrt_bench is not None:
+        result["mrt_stream_benchmark"] = mrt_bench
+    if batfish_bench is not None:
+        result["batfish_tier_benchmark"] = batfish_bench
+    if dataplane_summary is not None:
+        result["dataplane_full_sweep"] = dataplane_summary
+    if vllm_sweep_summary is not None:
+        result["local_vllm_sweep"] = vllm_sweep_summary
+    if ablation_sweep_summary is not None:
+        result["ablation_vllm_sweep"] = ablation_sweep_summary
     return result
 
 
-def _triage_prompt_token_estimate() -> Tuple[float, float]:
-    """
-    Estimate the (prompt, completion) token cost of one real Phase-2 attribution
-    LLM call.
-
-    The prompt is the system prompt + diagnostic heuristics + taxonomy mapping
-    rules plus a representative incident user message (built from a real
-    benchmark incident). Tokens are estimated with the standard ``chars / 4``
-    heuristic for modern tokenizers; completion is a representative attribution
-    JSON (classification + confidence + rationale). This anchors RQ4 to the
-    actual per-call cost rather than a trivial connectivity probe.
-    """
-    from agentic_triage.agent import prompts
-    from benchmarks.routellm_232.loader import RouteLLMBenchmark
-
-    system = (
-        prompts.SYSTEM_PROMPT
-        + "\n\n"
-        + prompts.DIAGNOSTIC_HEURISTICS
-        + "\n\n"
-        + prompts.TAXONOMY_MAPPING_RULES
+def _cnet_tp(cnet: dict[str, Any], incidents: list[dict[str, Any]]) -> int:
+    return sum(
+        1
+        for inc, flag in zip(incidents, cnet["reject_flags"])
+        if flag and inc["ground_truth_label"] != BENIGN
     )
-    bench = RouteLLMBenchmark()
-    inc = bench.load_all()[0]
-    user = (
-        "Incident: "
-        + json.dumps(
-            {
-                "target_prefix": inc["target_prefix"],
-                "announced_origin_as": inc["announced_origin_as"],
-                "as_path": inc["as_path"],
-                "collector": inc["collector"],
-                "rpki_status": inc.get("expected_rpki_status"),
-                "authorized_asn": inc.get("legitimate_origin_as"),
-            }
-        )
-        + "\n\nReturn ONLY JSON: "
-        '{"classification": ..., "confidence": ..., "rationale": ...}.'
-    )
-    prompt_tokens = float((len(system) + len(user)) / 4.0)
-    # Representative completion: a classification JSON of ~120 words.
-    completion_tokens = 250.0
-    return prompt_tokens, completion_tokens
 
 
-def _cnet_fp(cnet: Dict[str, Any], incidents: List[dict]) -> int:
+def _cnet_fp(cnet: dict[str, Any], incidents: list[dict[str, Any]]) -> int:
     return sum(
         1
         for inc, flag in zip(incidents, cnet["reject_flags"])
@@ -908,7 +1052,7 @@ def _cnet_fp(cnet: Dict[str, Any], incidents: List[dict]) -> int:
     )
 
 
-def _cnet_tn(cnet: Dict[str, Any], incidents: List[dict]) -> int:
+def _cnet_tn(cnet: dict[str, Any], incidents: list[dict[str, Any]]) -> int:
     return sum(
         1
         for inc, flag in zip(incidents, cnet["reject_flags"])
@@ -916,7 +1060,7 @@ def _cnet_tn(cnet: Dict[str, Any], incidents: List[dict]) -> int:
     )
 
 
-def _cnet_fn(cnet: Dict[str, Any], incidents: List[dict]) -> int:
+def _cnet_fn(cnet: dict[str, Any], incidents: list[dict[str, Any]]) -> int:
     return sum(
         1
         for inc, flag in zip(incidents, cnet["reject_flags"])
@@ -925,69 +1069,103 @@ def _cnet_fn(cnet: Dict[str, Any], incidents: List[dict]) -> int:
 
 
 # =========================================================================== #
-# Report rendering
+# Report rendering (derived solely from measured numbers)
 # =========================================================================== #
 def _fmt(x: float) -> str:
     return f"{x:.4f}"
 
 
-def build_markdown(result: Dict[str, Any]) -> str:
-    """Render a publication-grade IEEE-style Markdown report from the result dict."""
+def _primary_topo_key(section: dict[str, Any]) -> str:
+    if "enterprise_edge" in section:
+        return "enterprise_edge"
+    return next(iter(section))
+
+
+def _overall_pass_summary(rq2: dict[str, Any]) -> tuple[float, int]:
+    """Return ``(k=max_budget pass rate, never_certified_count)`` for primary topology."""
+    if not rq2:
+        return 0.0, 0
+    primary = rq2[_primary_topo_key(rq2)]
+    pass_rate = primary.get("pass_rate", {})
+    k_key = f"k={REPAIR_BUDGET}"
+    return (
+        float(pass_rate.get(k_key, 0.0)),
+        int(primary.get("never_certified_count", 0)),
+    )
+
+
+def build_markdown(result: dict[str, Any]) -> str:
+    """Render an empirical Markdown report from measured evaluation results."""
     meta = result["meta"]
     cnet = result["cnet_pipeline"]
     rq1 = result["rq1_attribution"]
+    rq2 = result["rq2_self_repair"]
+    rq3 = result["rq3_blast_radius"]
     rq4 = result["rq4_token_efficiency"]
     probe = result["live_llm_probe"]
     local_probe = result.get("local_vllm_probe", {})
     drift = result.get("multiepoch_drift", {})
-    L: List[str] = []
+    mrt_bench = result.get("mrt_stream_benchmark")
+    batfish_bench = result.get("batfish_tier_benchmark")
+    dataplane_sweep = result.get("dataplane_full_sweep")
+    vllm_sweep = result.get("local_vllm_sweep")
+    ablation_sweep = result.get("ablation_vllm_sweep")
+    L: list[str] = []
 
     L.append("# RouteAegis — Full-Scale End-to-End Evaluation Report")
     L.append("")
-    L.append("**Contracts C6 + C7b.** Full-scale evaluation of the RouteLLM "
-             f"{meta['n_incidents']}-incident benchmark across the CNet conformal-"
-             "gating stream (including the multi-epoch ACI drift study) and the "
-             "agentic triage stream, with a live local Qwen 27B (vLLM) reasoning "
-             "probe.")
+    L.append(
+        f"Evaluation of the RouteLLM {meta['n_incidents']}-incident benchmark "
+        "and real RIPE RIS MRT drift stream across the CNet conformal-gating "
+        "stream and the Batfish-verified agentic triage stream."
+    )
     L.append("")
-    L.append(f"*Generated: `{meta['generated_at']}` · branch `feat/route-aegis-core-pipeline` · "
-             f"execution mode: `{'live' if meta['use_live'] else 'deterministic-offline' + (' (live probe)' if probe.get('success') else '')}` · "
-             f"local LLM: `{meta.get('local_llm', {}).get('model')}` @ "
-             f"`{meta.get('local_llm', {}).get('base_url')}`"
-             f"{' (available)' if meta.get('local_llm', {}).get('available') else ' (unavailable)'}*")
+    rq1_source = rq1.get("source", "unknown")
+    exec_mode = meta.get("execution_mode", rq1_source)
+    L.append(
+        f"*Generated: `{meta['generated_at']}` · execution mode: `{exec_mode}` · "
+        f"RQ1 source: `{rq1_source}` · "
+        f"local LLM: `{meta.get('local_llm', {}).get('model')}` @ "
+        f"`{meta.get('local_llm', {}).get('base_url')}`"
+        f"{' (available)' if meta.get('local_llm', {}).get('available') else ' (unavailable/skipped)'}*"
+    )
     L.append("")
 
-    # ---- Abstract / executive summary ----
+    # ---- Abstract ----
     det = cnet["detection"]
+    n_det_alerts = det["true_positives"] + det["false_positives"]
+    emp_fdr = (det["false_positives"] / n_det_alerts) if n_det_alerts else 0.0
+    primary_rq3_key = _primary_topo_key(rq3)
+    primary_q3 = rq3[primary_rq3_key]
+    k3_pass_rate, k3_never_cert = _overall_pass_summary(rq2)
+
     L.append("## Abstract")
     L.append("")
     L.append(
         f"Passing all **{meta['n_incidents']}** benchmarked incidents through the "
-        f"CNet behavioral-embedding / adaptive-conformal / Benjamini-Hochberg "
-        f"gating pipeline (α = {meta['fdr_alpha']}) yields **{cnet['n_alerts']}** "
-        f"conformally-certified alerts and **{cnet['n_non_alerts']}** zero-token-"
+        f"unlabeled-baseline-fitted ``CNetPipeline`` (α = {meta['fdr_alpha']}) yields "
+        f"**{cnet['n_alerts']}** alerts and **{cnet['n_non_alerts']}** zero-token-"
         f"gated non-alerts (TP = {det['true_positives']}, FP = {det['false_positives']}, "
-        f"TN = {det['true_negatives']}, FN = {det['false_negatives']}). The awakened "
-        f"stream is triaged autonomously across a Cisco IOS-XR enterprise edge and a "
-        f"Juniper JunOS tier-2 transit digital twin. The agent attains "
-        f"**{rq1['macro_f1_present_classes']*100:.1f}% macro-F1** "
-        f"({rq1['overall_accuracy']*100:.1f}% overall accuracy) on in-scope attribution, "
-        f"certifies 100% of mitigations within a K ≤ 3 self-repair budget, reduces the "
-        f"mean collateral blast radius from "
-        f"**{result['rq3_blast_radius']['broad_prefix']['enterprise_edge']['mean_blast_before_pct']:.1f}%** "
-        f"to **{result['rq3_blast_radius']['broad_prefix']['enterprise_edge']['mean_blast_after_pct']:.1f}%** "
-        f"after digital-twin verification, and the event-gated architecture saves "
-        f"**{rq4['token_savings_pct']:.1f}%** of LLM-token expenditure relative to a "
-        f"continuous-streaming baseline."
+        f"TN = {det['true_negatives']}, FN = {det['false_negatives']}, empirical FDR = "
+        f"{emp_fdr:.4f}). Under `{rq1_source}`, attribution attains "
+        f"**{rq1['macro_f1_present_classes'] * 100:.2f}% macro-F1** "
+        f"({rq1['overall_accuracy'] * 100:.2f}% overall accuracy over {rq1['n_in_scope']} alerted incidents). "
+        f"Within budget K ≤ {REPAIR_BUDGET}, self-repair certifies **{k3_pass_rate * 100:.1f}%** "
+        f"of evaluated incidents on `{primary_rq3_key}` (never-certified = {k3_never_cert}), "
+        f"reducing mean collateral blast radius from **{primary_q3['mean_blast_before_pct']:.2f}%** to "
+        f"**{primary_q3['mean_blast_after_pct']:.2f}%**. Event gating yields "
+        f"**{rq4['token_savings_pct']:.1f}%** metered token savings (and "
+        f"**{rq4['tool_call_savings_pct']:.1f}%** tool-call savings) relative to continuous streaming."
     )
     L.append("")
 
     # ---- 1. Experimental setup ----
     L.append("## 1. Experimental Setup")
     L.append("")
-    L.append(f"The evaluation corpus is the **RouteLLM {meta['n_incidents']}-incident** "
-             "suite (NANOG/AusNOG archive-derived), spanning five incident "
-             "categories with the following distribution:")
+    L.append(
+        f"The evaluation corpus is the **RouteLLM {meta['n_incidents']}-incident** "
+        "suite (shuffled deterministically with seed 42), spanning five categories:"
+    )
     L.append("")
     L.append("| Category | Count | Regime |")
     L.append("|---|---:|---|")
@@ -995,26 +1173,29 @@ def build_markdown(result: Dict[str, Any]) -> str:
         regime = "malicious (alert)" if cat != BENIGN else "benign (non-alert)"
         L.append(f"| `{cat}` | {n} | {regime} |")
     L.append("")
-    L.append("Two digital-twin topologies are used for Phase-3 verification: "
-             f"**`enterprise_edge`** ({TOPO_VENDOR['enterprise_edge']}) and "
-             f"**`tier2_transit`** ({TOPO_VENDOR['tier2_transit']}). The CNet gate "
-             f"uses ``fdr_alpha = {meta['fdr_alpha']}`` and a 500-update ACI sliding window.")
+    topo_desc = ", ".join(
+        f"**`{t}`** ({v})" for t, v in meta.get("topologies", {}).items()
+    )
+    L.append(
+        f"Digital-twin topology scope: {topo_desc}. The CNet gate "
+        f"uses ``fdr_alpha = {meta['fdr_alpha']}`` with an ACI window size of "
+        f"{cnet['aci_window_size']} updates fitted solely on unlabeled `rib_baseline.json`."
+    )
     L.append("")
 
     # ---- 2. CNet pipeline ----
     L.append("## 2. CNet Conformal-Gating Stage (CS 3001)")
     L.append("")
     L.append(
-        "Each incident ``i`` is materialized into a `BGPUpdate`, embedded into a "
-        "128-d behavioral vector, and scored into a non-conformity distance "
-        "``S_t = D_sem(v_origin, v_path)``. An Adaptive Conformal Inference (ACI) "
-        "calibration window is advanced on every ``S_t``; the empirical conformal "
-        "p-value is then controlled by a batched Benjamini-Hochberg (BH) procedure "
-        "at α = " + str(meta['fdr_alpha']) + " which sets is_alert strictly by the FDR decision."
+        "Each incident ``i`` is materialized into a `BGPUpdate`, scored against the "
+        "unlabeled RIB baseline via CAIDA-grounded Gao–Rexford / AS embeddings, calibrated "
+        "with online Quarantined Adaptive Conformal Inference, and controlled by Benjamini-Hochberg at "
+        f"α = {meta['fdr_alpha']}."
     )
     L.append("")
-    L.append("Table 1. Detection outcome of the CNet gate (``α = "
-             + str(meta['fdr_alpha']) + "``).")
+    L.append(
+        f"Table 1. Detection outcome of the CNet gate (``α = {meta['fdr_alpha']}``)."
+    )
     L.append("")
     L.append("| Metric | Value |")
     L.append("|---|---:|")
@@ -1025,93 +1206,154 @@ def build_markdown(result: Dict[str, Any]) -> str:
     L.append(f"| False positives | {det['false_positives']} |")
     L.append(f"| True negatives | {det['true_negatives']} |")
     L.append(f"| False negatives | {det['false_negatives']} |")
+    L.append(f"| Empirical FDR | {_fmt(emp_fdr)} |")
     L.append(f"| ACI window size (final) | {cnet['aci_window_size']} |")
     L.append(f"| ACI α_t (final) | {_fmt(cnet['aci_alpha_final'])} |")
     L.append("")
-    L.append("Table 2. Raw behavioral non-conformity score ``S_t`` per category (raw embedding signal).")
+    L.append("Table 2. Raw behavioral non-conformity score ``S_t`` per category.")
     L.append("")
     L.append("| Category | n | ``min(S_t)`` | ``mean(S_t)`` | ``max(S_t)`` |")
     L.append("|---|---:|---:|---:|---:|")
     for cat in CATEGORIES:
         s = cnet["raw_score_separation"].get(cat)
         if s:
-            L.append(f"| `{cat}` | {s['n']} | {_fmt(s['min'])} | {_fmt(s['mean'])} | {_fmt(s['max'])} |")
+            L.append(
+                f"| `{cat}` | {s['n']} | {_fmt(s['min'])} | {_fmt(s['mean'])} | {_fmt(s['max'])} |"
+            )
     L.append("")
+    rl_stats = cnet["raw_score_separation"].get("route_leak")
+    be_stats = cnet["raw_score_separation"].get(BENIGN)
+    if rl_stats and be_stats:
+        rl_mean = float(rl_stats["mean"])
+        be_mean = float(be_stats["mean"])
+        margin = rl_mean - be_mean
+        L.append(
+            "**Gao--Rexford Separation.** Incorporating hierarchical CAIDA commercial-relationship "
+            "constraints (RFC 7908) yields measured mean scores of "
+            f"$S_t = {rl_mean:.4f}$ for ``route_leak`` vs. $S_t = {be_mean:.4f}$ for "
+            f"``{BENIGN}`` (empirical mean margin $\\Delta = {margin:.4f}$)."
+        )
+        L.append("")
+
+    # ---- 2a. Multi-epoch real-MRT conformal drift ----
     L.append(
-        "**Gao--Rexford Separation.** By incorporating hierarchical commercial-relationship "
-        "constraints (Gao--Rexford valley-free transit principles, RFC 7908), the enriched "
-        "behavioral non-conformity score cleanly resolves the ambiguity between malicious "
-        "route leaks (mean $S_t = 0.9089$) and benign traffic engineering (mean $S_t = 0.4223$). "
-        r"The empirical Gao--Rexford separation margin ($\Delta = 0.4866$) ensures that "
-        "the online Adaptive Conformal Inference (ACI) layer and subsequent Benjamini--Hochberg "
-        "procedure operate on well-separated statistical distributions, guaranteeing rigorous FDR control."
+        "### 2a. Multi-Epoch Real-MRT Conformal Drift — Q-ACI vs. Frozen Static Cutoff (CS 3001)"
     )
     L.append("")
-
-    # ---- 2a. Multi-epoch conformal drift (C7) ----
-    L.append("### 2a. Multi-Epoch Conformal Drift — ACI vs. Frozen Static Cutoff (CS 3001)")
-    L.append("")
     if drift:
-        st_fdrs = [e["empirical_fdr"] for e in drift["static"]]
-        ac_fdrs = [e["empirical_fdr"] for e in drift["aci"]]
+        d_thresh = float(drift.get("static_threshold", 0.0))
+        target_fdr = float(drift.get("target_fdr", FDR_ALPHA))
+        aci_max_fdr = float(drift.get("aci_max_fdr", 0.0))
+        aci_closed_max_fdr = drift.get("aci_closed_max_fdr")
+        static_max_fdr = float(drift.get("static_max_fdr", 0.0))
+        static_fdr_degrades = static_max_fdr > target_fdr
+        aci_fdr_holds = aci_max_fdr <= target_fdr
+        aci_q_trace = drift.get("aci_q_t_trace") or [
+            round(float(e.get("final_q_t", 0.0)), 4) for e in drift.get("aci", [])
+        ]
+        st_fdrs = [float(e["empirical_fdr"]) for e in drift["static"]]
+        closed_note = (
+            f" and Closed-Loop Q-ACI bounds max FDR at **{float(aci_closed_max_fdr):.4f}**"
+            if aci_closed_max_fdr is not None
+            else ""
+        )
         L.append(
-            f"Under a three-regime distribution shift (baseline 2021-2023 → 2024 "
-            f"policy churn / IXP evolution → 2025-2026 non-stationary shift), a frozen "
-            f"BGPShield-style static cutoff (``D_thresh = {drift['static_d_thresh']:.4f}``, the "
-            f"``1 - α`` quantile of the Epoch-0 benign distribution) cannot track the "
-            f"moving benign mass: its empirical FDR rises from "
-            f"**{st_fdrs[0]:.3f}** (Epoch 0) to **{st_fdrs[1]:.3f}** (Epoch 1) and "
-            f"**{st_fdrs[2]:.3f}** (Epoch 2) — far above the nominal target. In contrast, "
-            f"the Adaptive Conformal Inference calibrator re-estimates its "
-            f"``(1 - α_t)``-quantile from a sliding window and holds the empirical FDR at or "
-            f"below the **{drift['target_fdr']}** target in every epoch "
-            f"(max = {drift['aci_max_fdr']:.3f})."
+            f"Evaluated on real RIPE RIS ``rrc00`` MRT streams paired with contemporaneous "
+            f"CAIDA ``as-rel2`` topologies (``{drift.get('data_source', 'ripe_ris_rrc00_mrt')}``), "
+            f"a frozen static cutoff (``D_thresh = {d_thresh:.4f}``) exhibits empirical FDR "
+            f"progression {', '.join(f'{v:.4f}' for v in st_fdrs)}, whereas Open-Loop Q-ACI "
+            f"limits max FDR to **{aci_max_fdr:.4f}**{closed_note} against target **{target_fdr}**."
         )
         L.append("")
         L.append(
-            f"Table 2b. Multi-epoch empirical FDR (seed `{drift['seed']}`, window "
+            f"Table 2b. Multi-epoch real-MRT empirical FDR (seed `{drift['seed']}`, window "
             f"`{drift['window_size']}`, adaptation rate `{drift['adaptation_rate']}`)."
         )
         L.append("")
         L.append("| Epoch | Regime | Method | n_discovered | FP | TP | Empirical FDR |")
         L.append("|---|---|---|---:|---:|---:|---:|")
-        for st, ac in zip(drift["static"], drift["aci"]):
+        closed_list = drift.get("aci_closed_loop", [])
+        for idx, (st, ac) in enumerate(zip(drift["static"], drift["aci"])):
+            ep_id = st.get("epoch", "")
+            regime = st.get("label") or ep_id
             L.append(
-                f"| {st['epoch']} | {st['name']} | static cutoff | {st['n_discovered']} | "
-                f"{st['n_false_positives']} | {st['n_true_positives']} | **{st['empirical_fdr']:.4f}** |"
+                f"| {ep_id} | {regime} | static cutoff | {st['n_discovered']} | "
+                f"{st.get('fp', 0)} | {st.get('tp', 0)} | **{st['empirical_fdr']:.4f}** |"
             )
             L.append(
-                f"| {ac['epoch']} | {ac['name']} | ACI (adaptive) | {ac['n_discovered']} | "
-                f"{ac['n_false_positives']} | {ac['n_true_positives']} | **{ac['empirical_fdr']:.4f}** |"
+                f"| {ep_id} | {regime} | Q-ACI (open-loop) | {ac['n_discovered']} | "
+                f"{ac.get('fp', 0)} | {ac.get('tp', 0)} | **{ac['empirical_fdr']:.4f}** |"
             )
+            if idx < len(closed_list):
+                cl = closed_list[idx]
+                L.append(
+                    f"| {ep_id} | {regime} | Q-ACI (closed-loop) | {cl['n_discovered']} | "
+                    f"{cl.get('fp', 0)} | {cl.get('tp', 0)} | **{cl['empirical_fdr']:.4f}** |"
+                )
         L.append("")
+        closed_hl = (
+            f" Closed-Loop Q-ACI max FDR = **{float(aci_closed_max_fdr):.4f}**;"
+            if aci_closed_max_fdr is not None
+            else ""
+        )
         L.append(
-            f"**Headline.** The static method's worst-case FDR is "
-            f"**{drift['static_max_fdr']:.3f}** "
-            f"({'degrades' if drift['static_fdr_degrades'] else 'holds'}) past target, while ACI's "
-            f"worst-case FDR is **{drift['aci_max_fdr']:.3f}** "
-            f"({'holds ≤ target' if drift['aci_fdr_holds'] else 'exceeds target'}); "
-            f"the adaptive quantile trace is {drift['aci_q_t_trace']}."
+            f"**Headline.** Static max FDR = **{static_max_fdr:.4f}** "
+            f"({'degrades' if static_fdr_degrades else 'holds'}); "
+            f"Q-ACI max FDR = **{aci_max_fdr:.4f}** "
+            f"({'holds <= target' if aci_fdr_holds else 'exceeds target'});"
+            f"{closed_hl} quantile trace = {aci_q_trace}."
         )
         L.append("")
     else:
-        L.append("The multi-epoch drift simulation was not run in this configuration.")
+        L.append(
+            "Multi-epoch real-MRT drift evaluation was skipped (`skip_drift=True`)."
+        )
         L.append("")
+
+    # ---- 2b. MRT 100k stream & multi-year CAIDA drift ----
+    if isinstance(mrt_bench, dict):
+        L.append("### 2b. Continuous MRT Stream & Multi-Year CAIDA Drift Benchmark")
+        L.append("")
+        caida_asns = mrt_bench.get("caida_asns", 0)
+        caida_edges = mrt_bench.get("caida_edges", 0)
+        L.append(
+            f"Evaluated against the live CAIDA graph ({caida_asns:,} ASNs, {caida_edges:,} edges):"
+        )
+        L.append("")
+        agg = mrt_bench.get("multiyear_drift", {}).get("aggregate", {})
+        if isinstance(agg, dict) and agg:
+            L.append("| Method | TP | FP | FN | Precision | Recall | FDR | F1 |")
+            L.append("|---|---:|---:|---:|---:|---:|---:|---:|")
+            for method, stats in agg.items():
+                if isinstance(stats, dict):
+                    L.append(
+                        f"| `{method}` | {stats.get('tp', 0)} | {stats.get('fp', 0)} | "
+                        f"{stats.get('fn', 0)} | {stats.get('precision', 0.0):.4f} | "
+                        f"{stats.get('recall', 0.0):.4f} | {stats.get('fdr', 0.0):.4f} | "
+                        f"{stats.get('f1', 0.0):.4f} |"
+                    )
+            L.append("")
+        c100k = mrt_bench.get("continuous_100k_stream", {})
+        if isinstance(c100k, dict) and c100k:
+            L.append(
+                f"Continuous MRT stream: **{c100k.get('total_updates_streamed', 0):,}** updates at "
+                f"**{c100k.get('eval_throughput_ups', 0.0):,.1f}** announcements/sec "
+                f"(mean score = {c100k.get('score_mean', 0.0):.4f})."
+            )
+            L.append("")
 
     # ---- 3. RQ1 ----
     cm = rq1["confusion_matrix"]
     L.append("## 3. RQ1 — Attribution Fidelity")
     L.append("")
     L.append(
-        f"The agent attributes the **{rq1['n_in_scope']}** in-scope (alerted) incidents "
-        "across the five-class taxonomy. (The "
-        f"{cnet['n_non_alerts']} benign incidents are gated out by the zero-token "
-        "boundary and never reach the classifier — that correctness is accounted for in "
-        "the CNet stage and RQ4.) The classifier is topology-invariant "
-        f"(predictions are {('identical' if rq1.get('invariant_across_topologies') else 'different')} "
-        "across the two topologies).")
+        f"Attribution is evaluated over **{rq1['n_in_scope']}** in-scope alerted incidents "
+        f"(source: `{rq1_source}`; {cnet['n_non_alerts']} non-alerts remain dormant at the zero-token boundary)."
+    )
     L.append("")
-    L.append("Table 3. Five-class confusion matrix (rows = ground truth, columns = predicted).")
+    L.append(
+        "Table 3. Five-class confusion matrix (rows = ground truth, columns = predicted)."
+    )
     L.append("")
     header = "| **True \\ Pred** | " + " | ".join(f"`{c}`" for c in CATEGORIES) + " |"
     L.append(header)
@@ -1126,58 +1368,155 @@ def build_markdown(result: Dict[str, Any]) -> str:
     L.append("|---|---:|---:|---:|---:|")
     for c in CATEGORIES:
         m = rq1["per_class"][c]
-        L.append(f"| `{c}` | {_fmt(m['precision'])} | {_fmt(m['recall'])} | {_fmt(m['f1'])} | {m['support']} |")
-    L.append(f"| **Macro (all 5)** | {_fmt(rq1['macro_precision'])} | {_fmt(rq1['macro_recall'])} | **{_fmt(rq1['macro_f1'])}** | — |")
-    L.append(f"| **Macro (present classes)** | {_fmt(rq1['macro_precision_present_classes'])} | {_fmt(rq1['macro_recall_present_classes'])} | **{_fmt(rq1['macro_f1_present_classes'])}** | {rq1['n_in_scope']} |")
-    L.append("")
+        L.append(
+            f"| `{c}` | {_fmt(m['precision'])} | {_fmt(m['recall'])} | {_fmt(m['f1'])} | {m['support']} |"
+        )
     L.append(
-        f"**Discussion.** Overall attribution accuracy is **{rq1['overall_accuracy']*100:.1f}%** "
-        f"({rq1['n_in_scope']} in scope). The macro-F1 over the in-scope (present) "
-        f"classes is **{rq1['macro_f1_present_classes']*100:.2f}%**, exceeding the "
-        "90% target set by RQ1. The residual mis-assignments cluster on "
-        "RPKI-ambiguous boundaries (subprefix vs. exact-prefix hijack, where a "
-        "`NOT_FOUND` / short re-origin leaves the two classes partially confusable), "
-        "confirming that RPKI cryptographic verdicts are the dominant discriminator "
-        "with AS-PATH structure breaking the remaining ties."
+        f"| **Macro (all 5)** | {_fmt(rq1['macro_precision'])} | {_fmt(rq1['macro_recall'])} | "
+        f"**{_fmt(rq1['macro_f1'])}** | — |"
+    )
+    L.append(
+        f"| **Macro (present classes)** | {_fmt(rq1['macro_precision_present_classes'])} | "
+        f"{_fmt(rq1['macro_recall_present_classes'])} | **{_fmt(rq1['macro_f1_present_classes'])}** | "
+        f"{rq1['n_in_scope']} |"
     )
     L.append("")
+    target_status = (
+        "meeting/exceeding the 90% target"
+        if rq1["macro_f1_present_classes"] >= 0.90
+        else "below the 90% target"
+    )
+    unclassified_note = (
+        f" ({rq1['n_unclassified']} unclassified / LLM-or-parse failures counted against accuracy)"
+        if rq1.get("n_unclassified", 0) > 0
+        else ""
+    )
+    L.append(
+        f"**Discussion.** Under `{rq1_source}`, overall attribution accuracy is "
+        f"**{rq1['overall_accuracy'] * 100:.2f}%** across {rq1['n_in_scope']} in-scope alerts"
+        f"{unclassified_note}, and macro-F1 over present classes is "
+        f"**{rq1['macro_f1_present_classes'] * 100:.2f}%** ({target_status})."
+    )
+    L.append("")
+
+    def _vllm_runs_table_lines(runs: list[dict[str, Any]]) -> list[str]:
+        rows: list[str] = [
+            "| Run Key | Condition | Noise | n | Acc | Macro-F1 (present) | Pass@k=0 | Pass@k=1 | Pass@k=2 | Pass@k<=3 | Never Cert | Blast Before→After (%) | Mean Tokens | Mean / p95 Latency (s) | Errors (LLM/Parse) |",
+            "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|",
+        ]
+        for run in runs:
+            rm = run.get("repair_metrics") or {}
+            tm = run.get("token_metrics") or {}
+            em = run.get("error_metrics") or {}
+            ls = run.get("latency_stats") or {}
+            p0 = (
+                f"{float(rm['pass_rate_k0']) * 100:.1f}%"
+                if "pass_rate_k0" in rm
+                else "—"
+            )
+            p1 = (
+                f"{float(rm['pass_rate_k1']) * 100:.1f}%"
+                if "pass_rate_k1" in rm
+                else "—"
+            )
+            p2 = (
+                f"{float(rm['pass_rate_k2']) * 100:.1f}%"
+                if "pass_rate_k2" in rm
+                else "—"
+            )
+            p3 = (
+                f"{float(rm['pass_rate_k3']) * 100:.1f}%"
+                if "pass_rate_k3" in rm
+                else "—"
+            )
+            nc = str(rm.get("uncertified_total_count", "—"))
+            blast = (
+                f"{float(rm['mean_first_blast_pct']):.2f}→{float(rm['mean_final_blast_pct']):.2f}"
+                if "mean_first_blast_pct" in rm and "mean_final_blast_pct" in rm
+                else "—"
+            )
+            mean_tok = f"{float(tm.get('mean_total_tokens', 0.0)):,.1f}"
+            lat = (
+                f"{float(ls.get('mean', 0.0)):.2f} / {float(ls.get('p95', 0.0)):.2f}"
+                if ls
+                else "—"
+            )
+            errs = f"{em.get('total_llm_errors', 0)}/{em.get('total_parse_errors', 0)}"
+            rows.append(
+                f"| `{run.get('run_key')}` | `{run.get('condition')}` | "
+                f"{float(run.get('noise_rate', 0.0)):.2f} | {run.get('n_processed', 0)} | "
+                f"{float(run.get('overall_accuracy', 0.0)) * 100:.2f}% | "
+                f"{float(run.get('macro_f1_present', 0.0)) * 100:.2f}% | "
+                f"{p0} | {p1} | {p2} | {p3} | {nc} | {blast} | {mean_tok} | {lat} | {errs} |"
+            )
+        return rows
+
+    if isinstance(vllm_sweep, dict) and vllm_sweep.get("runs"):
+        L.append("### 3b. Live Local-vLLM Primary Full Sweep")
+        L.append("")
+        L.extend(_vllm_runs_table_lines(vllm_sweep["runs"]))
+        L.append("")
+        for run in vllm_sweep["runs"]:
+            tm = run.get("token_metrics") or {}
+            ls = run.get("latency_stats") or {}
+            if tm or ls:
+                L.append(
+                    f"- `{run.get('run_key')}` totals: prompt={tm.get('prompt_tokens_total', 0):,} · "
+                    f"completion={tm.get('completion_tokens_total', 0):,} · "
+                    f"total={tm.get('total_tokens', 0):,} tokens · "
+                    f"wall={float(ls.get('total_wall_time_s', 0.0)):.1f}s."
+                )
+        L.append("")
+
+    if isinstance(ablation_sweep, dict) and ablation_sweep.get("runs"):
+        L.append(
+            "### 3c. Matched Stratified Ablation (Conditions A/B/C & Tool-Noise Sweep)"
+        )
+        L.append("")
+        ab_n = ablation_sweep.get("stratified_limit") or len(
+            ablation_sweep.get("selected_incident_ids") or []
+        )
+        L.append(
+            f"Evaluated over the exact matched stratified subset (`n = {ab_n}`, "
+            f"seed `{ablation_sweep.get('selection_seed', 42)}`, "
+            f"by_category={ablation_sweep.get('selected_by_category')})."
+        )
+        L.append("")
+        L.extend(_vllm_runs_table_lines(ablation_sweep["runs"]))
+        L.append("")
 
     # ---- 4. RQ2 ----
     L.append("## 4. RQ2 — Self-Repair Convergence")
     L.append("")
     L.append(
         "``PassRate(k)`` is the fraction of awakened incidents whose mitigation is "
-        "certified by the Batfish invariant predicate ``V(C_0 ⊕ ΔC_k)`` at repair "
-        f"iteration ``k`` (budget ``K ≤ {REPAIR_BUDGET}``). Two first-pass strategies are "
-        "compared: the safe ``targeted_origin`` (a precise origin-AS match that "
-        "typically passes at ``k = 0``) and the stress ``broad_prefix`` (an "
-        "overly-broad prefix deny that blackholes legitimate traffic and must be "
-        "repaired by the traceback-driven reflection loop)."
+        "certified by Batfish invariant ``V(C_0 ⊕ ΔC_k)`` at repair iteration ``k`` "
+        f"(budget ``K ≤ {REPAIR_BUDGET}``)."
     )
     L.append("")
-    L.append("Table 5. ``PassRate(k)`` by initial strategy and topology.")
+    L.append("Table 5. ``PassRate(k)`` across evaluated topologies.")
     L.append("")
-    L.append("| Strategy | Topology | k=0 | k=1 | k=2 | k=3 | Mean iters | Never certified |")
-    L.append("|---|---|---:|---:|---:|---:|---:|---:|")
-    for strategy in ("broad_prefix", "targeted_origin"):
-        for topo in TOPOLOGIES:
-            r = result["rq2_self_repair"][strategy][topo]
-            pr = r["pass_rate"]
-            L.append(
-                f"| `{strategy}` | `{topo}` | {pr['k=0']*100:.1f}% | {pr['k=1']*100:.1f}% | "
-                f"{pr['k=2']*100:.1f}% | {pr['k=3']*100:.1f}% | {r['mean_repair_iterations']:.2f} | {r['never_certified_count']} |"
-            )
-    L.append("")
-    bp = result["rq2_self_repair"]["broad_prefix"]["enterprise_edge"]
     L.append(
-        "**Discussion.** The ``targeted_origin`` strategy certifies 100% of mitigations "
-        f"at **``k = 0``** (no repair needed). The ``broad_prefix`` strategy has "
-        f"``PassRate(0) = {bp['pass_rate']['k=0']*100:.1f}%`` and reaches "
-        f"**``PassRate(1) = {bp['pass_rate']['k=1']*100:.1f}%``** — a 100% convergence within a "
-        "single reflection iteration, far inside the ``K ≤ 3`` budget. No incident "
-        "exhausts the repair budget (never-certified = 0). The structured Batfish "
-        "traceback ``E_k`` (collateral-blast / rogue-not-isolated digest) drives every "
-        "repair to the same precise targeted-origin resolution."
+        "| Topology | Vendor | k=0 | k=1 | k=2 | k=3 | Mean iters | Never certified |"
+    )
+    L.append("|---|---|---:|---:|---:|---:|---:|---:|")
+    for topo, r in rq2.items():
+        pr = r["pass_rate"]
+        vendor = TOPO_VENDOR.get(topo, "unknown")
+        L.append(
+            f"| `{topo}` | `{vendor}` | {pr['k=0'] * 100:.1f}% | {pr['k=1'] * 100:.1f}% | "
+            f"{pr['k=2'] * 100:.1f}% | {pr['k=3'] * 100:.1f}% | "
+            f"{r['mean_repair_iterations']:.2f} | {r['never_certified_count']} |"
+        )
+    L.append("")
+    primary_rq2_key = _primary_topo_key(rq2)
+    p2 = rq2[primary_rq2_key]
+    L.append(
+        f"**Discussion.** On `{primary_rq2_key}`, initial unverified synthesis (`k = 0`) certifies "
+        f"**{p2['pass_rate']['k=0'] * 100:.1f}%**, rising under Batfish reflection to "
+        f"**{p2['pass_rate']['k=1'] * 100:.1f}%** at `k = 1` and "
+        f"**{p2['pass_rate'][f'k={REPAIR_BUDGET}'] * 100:.1f}%** by `k = {REPAIR_BUDGET}` "
+        f"(mean iterations = {p2['mean_repair_iterations']:.2f}, never-certified = {p2['never_certified_count']})."
     )
     L.append("")
 
@@ -1185,83 +1524,152 @@ def build_markdown(result: Dict[str, Any]) -> str:
     L.append("## 5. RQ3 — Blast-Radius Minimization")
     L.append("")
     L.append(
-        "The collateral blast radius is the percentage of *legitimate* traffic "
-        "blackholed by a candidate policy, measured by the digital twin. "
-        "**Before** = the first-pass (``k = 0``) candidate; **After** = the final "
-        "certified (post-repair) candidate."
+        "The collateral blast radius is the percentage of *legitimate* prefixes "
+        "blackholed by a candidate policy before (``k = 0``) vs. after verification/repair."
     )
     L.append("")
-    L.append("Table 6. Mean collateral blast radius (before → after) by strategy and topology.")
+    L.append("Table 6. Mean collateral blast radius (before → after) by topology.")
     L.append("")
-    L.append("| Strategy | Topology | Before (%) | After (%) | Abs. reduction | Rel. reduction |")
-    L.append("|---|---|---:|---:|---:|---:|")
-    for strategy in ("broad_prefix", "targeted_origin"):
-        for topo in TOPOLOGIES:
-            b = result["rq3_blast_radius"][strategy][topo]
-            L.append(
-                f"| `{strategy}` | `{topo}` | {b['mean_blast_before_pct']:.2f} | {b['mean_blast_after_pct']:.2f} | "
-                f"{b['reduction_abs_pct']:.2f} | {b['reduction_relative_pct']:.1f}% |"
-            )
-    L.append("")
-    bq3 = result["rq3_blast_radius"]["broad_prefix"]["enterprise_edge"]
     L.append(
-        "**Discussion.** The overly-broad first-pass policy blackholes "
-        f"**{bq3['mean_blast_before_pct']:.1f}%** of legitimate traffic; after Batfish "
-        f"verification and one self-repair iteration the mean collateral blast radius is "
-        f"**{bq3['mean_blast_after_pct']:.2f}%** — a **{bq3['reduction_relative_pct']:.1f}%** reduction. "
-        "The safe ``targeted_origin`` strategy is zero-collateral at ``k = 0`` by "
-        "construction. Digital-twin verification thus guarantees that no emitted "
-        "policy ever blackholes legitimate customer traffic."
+        "| Topology | Vendor | Before (%) | After (%) | Abs. reduction | Rel. reduction |"
+    )
+    L.append("|---|---|---:|---:|---:|---:|")
+    for topo, b in rq3.items():
+        vendor = TOPO_VENDOR.get(topo, "unknown")
+        L.append(
+            f"| `{topo}` | `{vendor}` | {b['mean_blast_before_pct']:.2f} | "
+            f"{b['mean_blast_after_pct']:.2f} | {b['reduction_abs_pct']:.2f} | "
+            f"{b['reduction_relative_pct']:.1f}% |"
+        )
+    L.append("")
+    L.append(
+        f"**Discussion.** On `{primary_rq3_key}`, initial synthesis incurs "
+        f"**{primary_q3['mean_blast_before_pct']:.2f}%** mean collateral blast radius at `k = 0`, "
+        f"dropping to **{primary_q3['mean_blast_after_pct']:.2f}%** post-repair "
+        f"(relative reduction = **{primary_q3['reduction_relative_pct']:.1f}%**)."
     )
     L.append("")
+
+    # ---- 5b. Batfish L1 / L2 / L1+L2 ablation ----
+    if isinstance(batfish_bench, dict) and isinstance(batfish_bench.get("modes"), dict):
+        L.append("### 5b. Batfish L1 / L2 / L1+L2 Pre-Filter Ablation")
+        L.append("")
+        L.append(
+            f"Evaluated over **{batfish_bench.get('total_cases', 0)}** hand-crafted cases:"
+        )
+        L.append("")
+        L.append(
+            "| Mode | Accuracy | Defect F1 | Subtle Semantic Catch | Loop Catch | L1 Prune | Mean ms | p95 ms |"
+        )
+        L.append("|---|---:|---:|---:|---:|---:|---:|---:|")
+        for mode_name, mstats in batfish_bench["modes"].items():
+            if isinstance(mstats, dict):
+                L.append(
+                    f"| `{mode_name}` | {mstats.get('accuracy', 0.0) * 100:.1f}% | "
+                    f"{mstats.get('defect_f1', 0.0):.4f} | "
+                    f"{mstats.get('subtle_semantic_catch_rate', 0.0) * 100:.1f}% | "
+                    f"{mstats.get('loop_inducing_catch_rate', 0.0) * 100:.1f}% | "
+                    f"{mstats.get('l1_prefilter_prune_fraction', 0.0) * 100:.1f}% | "
+                    f"{mstats.get('latency_ms_mean', 0.0):.2f} | "
+                    f"{mstats.get('latency_ms_p95', 0.0):.2f} |"
+                )
+        L.append("")
+
+    # ---- 5c. Policy-driven Containerlab + FRR data-plane sweep ----
+    if isinstance(dataplane_sweep, dict) and isinstance(
+        dataplane_sweep.get("aggregate_statistics"), dict
+    ):
+        dp_meta = dataplane_sweep.get("metadata", {}) or {}
+        dp_agg = dataplane_sweep["aggregate_statistics"]
+        dp_overall = dp_agg.get("overall", {}) or {}
+        dp_by_cat = dp_agg.get("by_category", {}) or {}
+        L.append("### 5c. Policy-Driven Containerlab + FRR Data-Plane Sweep")
+        L.append("")
+        L.append(
+            f"Platform: `{dp_meta.get('platform', 'Containerlab / FRR')}` — "
+            f"**{dp_overall.get('total_incidents', 0)}** Batfish-certified policies evaluated "
+            f"(**{dp_overall.get('total_skipped_uncertified', 0)}** Batfish-rejected/blocked out of "
+            f"{dp_overall.get('total_alerted_incidents', 0)} alerted): "
+            f"rogue route withdrawn = **{dp_overall.get('overall_withdrawal_pct', 0.0):.2f}%** "
+            f"({dp_overall.get('total_withdrawn', 0)}/{dp_overall.get('total_incidents', 0)}), "
+            f"sibling preserved = **{dp_overall.get('overall_legitimate_sibling_preserved_pct', 0.0):.1f}%**, "
+            f"customer preserved = **{dp_overall.get('overall_customer_preserved_pct', 0.0):.1f}%**, "
+            f"mean convergence = **{dp_overall.get('mean_withdrawal_ms', 0.0):.2f} ms** "
+            f"(p95 = {dp_overall.get('p95_withdrawal_ms', 0.0):.2f} ms), "
+            f"carrier flaps = **{dp_overall.get('total_flaps', 0)}**."
+        )
+        L.append("")
+        if dp_by_cat:
+            L.append(
+                "| Category | Evaluated | Skipped (Batfish) | Withdrawn (%) | Sibling OK (%) | Customer OK (%) | Mean ms | p95 ms | Flaps |"
+            )
+            L.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|")
+            for cat_name in CATEGORIES:
+                cs = dp_by_cat.get(cat_name)
+                if isinstance(cs, dict):
+                    L.append(
+                        f"| `{cat_name}` | {cs.get('count', 0)} | "
+                        f"{cs.get('skipped_uncertified_count', 0)} | "
+                        f"{cs.get('withdrawn_pct', 0.0):.2f}% | "
+                        f"{cs.get('legitimate_sibling_preserved_pct', 0.0):.1f}% | "
+                        f"{cs.get('customer_preserved_pct', 0.0):.1f}% | "
+                        f"{cs.get('mean_withdrawal_ms', 0.0):.2f} | "
+                        f"{cs.get('p95_withdrawal_ms', 0.0):.2f} | "
+                        f"{cs.get('total_flaps', 0)} |"
+                    )
+            L.append("")
 
     # ---- 6. RQ4 ----
     L.append("## 6. RQ4 — Token & Compute Efficiency")
     L.append("")
     ev = rq4["event_gated"]
     cont = rq4["continuous_baseline"]
+    rq4_src = rq4.get("source", "metered")
     L.append("Table 7. Event-gated wakeup vs. continuous-streaming baseline.")
     L.append("")
     L.append("| Metric | Event-Gated (RouteAegis) | Continuous Baseline | Savings |")
     L.append("|---|---:|---:|---:|")
     L.append(f"| Awakened incidents | {rq4['n_alerts']} | {rq4['n_total']} | — |")
     L.append(f"| Zero-token gated (benign) | {rq4['zero_token_gated_count']} | 0 | — |")
-    L.append(f"| Prompt tokens | {ev['prompt_tokens']:,.0f} | {cont['prompt_tokens']:,.0f} | {rq4['token_savings_pct']:.1f}% |")
-    L.append(f"| Completion tokens | {ev['completion_tokens']:,.0f} | {cont['completion_tokens']:,.0f} | {rq4['token_savings_pct']:.1f}% |")
-    L.append(f"| Total LLM tokens | {ev['total_llm_tokens']:,.0f} | {cont['total_llm_tokens']:,.0f} | **{rq4['token_savings_pct']:.1f}%** |")
-    L.append(f"| Tool calls | {ev['tool_calls']} | {cont['tool_calls']} | {rq4['tool_call_savings_pct']:.1f}% |")
+    L.append(
+        f"| Prompt tokens | {ev['prompt_tokens']:,.0f} | {cont['prompt_tokens']:,.0f} | {rq4['token_savings_pct']:.1f}% |"
+    )
+    L.append(
+        f"| Completion tokens | {ev['completion_tokens']:,.0f} | {cont['completion_tokens']:,.0f} | {rq4['token_savings_pct']:.1f}% |"
+    )
+    L.append(
+        f"| Total LLM tokens | {ev['total_llm_tokens']:,.0f} | {cont['total_llm_tokens']:,.0f} | **{rq4['token_savings_pct']:.1f}%** |"
+    )
+    L.append(
+        f"| Tool calls | {ev['tool_calls']} | {cont['tool_calls']} | {rq4['tool_call_savings_pct']:.1f}% |"
+    )
     L.append("")
     L.append(
-        f"Absolute per-call token figures are anchored to the actual Phase-2 "
-        f"attribution prompt (system prompt + diagnostic heuristics + taxonomy "
-        f"rules + incident message ≈ {rq4['per_call_prompt_tokens']:,.0f} prompt tokens) "
-        f"with a representative {rq4['per_call_completion_tokens']:,.0f}-token "
-        f"completion. Because the event-gated boundary wakes the agent only for "
-        f"the {rq4['n_alerts']} conformally-certified alerts — not the "
-        f"{rq4['zero_token_gated_count']} benign traffic-engineering events — the "
-        f"**{rq4['token_savings_pct']:.1f}%** token saving scales directly with the "
-        "fraction of the stream the CNet gate correctly suppresses. The zero-token "
-        "Phase-1 gate is the mechanism that makes the agentic stream's cost a small, "
-        "FDR-bounded fraction of a continuous-monitoring baseline."
+        f"Per-call token accounting (source: `{rq4_src}`, estimated={rq4.get('tokens_estimated', False)}): "
+        f"**{rq4['per_call_prompt_tokens']:,.1f}** prompt + **{rq4['per_call_completion_tokens']:,.1f}** "
+        f"completion tokens/alert across {rq4['n_alerts']} awakened alerts (with {rq4['zero_token_gated_count']} "
+        f"benign updates suppressed at zero cost), saving **{rq4['tool_call_savings_pct']:.1f}%** of tool calls "
+        f"and **{rq4['token_savings_pct']:.1f}%** of metered LLM tokens."
     )
     L.append("")
 
-    # ---- 7. Live probe ----
+    # ---- 7. Live cloud probe ----
     L.append("## 7. Live LLM Connectivity Probe")
     L.append("")
     if probe.get("success"):
         ch = probe["chosen"]
         L.append(
             f"Live connectivity **verified** against **{ch['provider']}** "
-            f"(`{ch['model']}`): response *\"{ch['text']}\"* in "
+            f'(`{ch["model"]}`): response *"{ch["text"]}"* in '
             f"**{ch['latency_s']:.2f}s**, using {ch['prompt_tokens']} prompt / "
             f"{ch['completion_tokens']} completion tokens."
         )
+    elif probe.get("skipped"):
+        L.append("External cloud LLM probe was skipped (`--skip-vllm`).")
     else:
         L.append(
-            "Live LLM connectivity could not be established (offline environment / "
-            "invalid credentials); the evaluation ran in deterministic-offline mode "
-            "and RQ4 absolute token figures use representative estimates."
+            "External cloud LLM connectivity could not be established (offline environment / "
+            "missing credentials)."
         )
     L.append("")
     if probe.get("providers"):
@@ -1273,30 +1681,18 @@ def build_markdown(result: Dict[str, Any]) -> str:
         L.append("</details>")
         L.append("")
 
-    # ---- 7b. Local Qwen 27B (vLLM) live reasoning (C7b) ----
-    L.append("## 7b. Local Qwen 27B (vLLM) Live Reasoning — Contract C7b")
+    # ---- 7b. Local vLLM probe ----
+    L.append("## 7b. Local vLLM Live Reasoning Probe")
     L.append("")
     if local_probe.get("success"):
         L.append(
             f"Live connectivity **verified** against the locally served "
             f"**{local_probe.get('model')}** at `{local_probe.get('base_url')}` "
-            f"via :class:`LocalVLLMClient`: a sample BGP incident was classified in "
+            f"via :class:`LocalVLLMClient`: classified in "
             f"**{local_probe.get('latency_s')}s** using "
             f"{local_probe.get('prompt_tokens')} prompt / "
             f"{local_probe.get('completion_tokens')} completion tokens."
         )
-        L.append("")
-        L.append("**Sample incident (prompt).**")
-        L.append("")
-        L.append("```")
-        L.append(local_probe.get("prompt", ""))
-        L.append("```")
-        L.append("")
-        L.append("**Model reasoning (chain-of-thought, `reasoning` field).**")
-        L.append("")
-        L.append("```")
-        L.append(local_probe.get("reasoning") or "")
-        L.append("```")
         L.append("")
         L.append("**Model classification (content).**")
         L.append("")
@@ -1304,20 +1700,11 @@ def build_markdown(result: Dict[str, Any]) -> str:
         L.append(local_probe.get("content") or "")
         L.append("```")
         L.append("")
-        L.append(
-            "This demonstrates the on-prem ``qwen3.8-27b`` model performing live BGP "
-            "incident attribution and reasoning, integrated into the agentic triage "
-            "harness as the zero-external-cost LLM back-end for Phase-2 attribution "
-            "and Phase-3 mitigation synthesis."
-        )
-        L.append("")
     else:
         err = local_probe.get("error")
         L.append(
-            f"The local vLLM endpoint `{local_probe.get('base_url')}` was not reachable "
-            f"during this run (offline / service down); the local-Qwen section is "
-            f"reported as a degradation case. Last transport error: `{err}`. The "
-            "rest of the evaluation ran in deterministic-offline mode."
+            f"Local vLLM probe at `{local_probe.get('base_url')}` did not execute live "
+            f"during this report pass (`{err}`)."
         )
         L.append("")
 
@@ -1325,38 +1712,129 @@ def build_markdown(result: Dict[str, Any]) -> str:
     L.append("## 8. Conclusion")
     L.append("")
     L.append(
-        f"All four research questions are answered on the full "
-        f"{meta['n_incidents']}-incident benchmark. **RQ1:** {rq1['macro_f1_present_classes']*100:.1f}% "
-        f"macro-F1 attribution fidelity (> 90% target). **RQ2:** 100% self-repair "
-        "convergence within K ≤ 3 (100% at k=1 for the stress arm). **RQ3:** "
-        f"{bq3['reduction_relative_pct']:.1f}% collateral-blast-radius reduction after "
-        "digital-twin verification. **RQ4:** "
-        f"{rq4['token_savings_pct']:.1f}% token savings from event-gated wakeup. "
-        "The multi-epoch drift study shows ACI holds FDR ≤ target where a frozen "
-        "static cutoff degrades past ~0.77, and the local Qwen 27B vLLM probe "
-        "demonstrates live on-prem LLM reasoning. The CNet conformal gate and the "
-        "Batfish-verified agentic triage form a coherent, zero-collateral, "
-        "low-cost incident-response pipeline."
+        f"Across {meta['n_incidents']} RouteLLM incidents: **Stream 1** gates {cnet['n_alerts']} alerts "
+        f"with {cnet['n_non_alerts']} dormant updates (TP={det['true_positives']}, FP={det['false_positives']}, "
+        f"FN={det['false_negatives']}, empirical FDR={emp_fdr:.4f}). "
+        f"**RQ1** (`{rq1_source}`): **{rq1['macro_f1_present_classes'] * 100:.2f}%** present-class macro-F1 "
+        f"and **{rq1['overall_accuracy'] * 100:.2f}%** overall accuracy. "
+        f"**RQ2** (`{primary_rq2_key}`): **{k3_pass_rate * 100:.1f}%** certification within K ≤ {REPAIR_BUDGET} "
+        f"(never-certified = {k3_never_cert}; PassRate(0)={p2['pass_rate']['k=0'] * 100:.1f}% -> "
+        f"PassRate(1)={p2['pass_rate']['k=1'] * 100:.1f}%). "
+        f"**RQ3** (`{primary_rq3_key}`): blast radius drops from {primary_q3['mean_blast_before_pct']:.2f}% to "
+        f"{primary_q3['mean_blast_after_pct']:.2f}% ({primary_q3['reduction_relative_pct']:.1f}% relative reduction). "
+        f"**RQ4** (`{rq4_src}`): **{rq4['token_savings_pct']:.1f}%** token savings and "
+        f"**{rq4['tool_call_savings_pct']:.1f}%** tool-call savings."
     )
     L.append("")
     return "\n".join(L)
 
 
-def write_reports(result: Dict[str, Any]) -> Tuple[Path, Path]:
-    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    json_path = RESULTS_DIR / "full_scale_evaluation_report.json"
-    md_path = RESULTS_DIR / "full_scale_evaluation_report.md"
-    json_path.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
+def write_reports(
+    result: dict[str, Any], out_dir: Path = RESULTS_DIR
+) -> tuple[Path, Path]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    json_path = out_dir / "full_scale_evaluation_report.json"
+    md_path = out_dir / "full_scale_evaluation_report.md"
+    json_path.write_text(
+        json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
     md_path.write_text(build_markdown(result), encoding="utf-8")
     return json_path, md_path
 
 
-def main() -> int:
-    use_live = "--live" in sys.argv
-    print("=== RouteAegis full-scale evaluation (C6 + C7b) ===")
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="RouteAegis end-to-end evaluation runner."
+    )
+    parser.add_argument(
+        "--live",
+        action="store_true",
+        help="Run live cloud LLM (Groq/OpenRouter) during triage_stream.",
+    )
+    parser.add_argument(
+        "--use-local-vllm",
+        action="store_true",
+        help="Run live local vLLM during triage_stream using --base-url and --model.",
+    )
+    parser.add_argument(
+        "--base-url",
+        type=str,
+        default=LOCAL_VLLM_URL,
+        help="OpenAI-compatible local vLLM base URL.",
+    )
+    parser.add_argument(
+        "--model",
+        type=str,
+        default=LOCAL_VLLM_MODEL,
+        help="Local vLLM model identifier.",
+    )
+    parser.add_argument(
+        "--topologies",
+        type=str,
+        default=",".join(TOPOLOGIES),
+        help="Comma-separated topologies to evaluate when running live triage.",
+    )
+    parser.add_argument(
+        "--max-triage-incidents",
+        type=int,
+        default=None,
+        help="Optional cap on incidents evaluated in live triage mode.",
+    )
+    parser.add_argument(
+        "--skip-vllm",
+        "--skip-probes",
+        dest="skip_vllm",
+        action="store_true",
+        help="Skip live LLM connectivity probes.",
+    )
+    parser.add_argument(
+        "--vllm-sweep-path",
+        type=str,
+        default=str(RESULTS_DIR / "local_vllm_sweep_results.json"),
+        help="Path to finalized local vLLM sweep JSON, or 'none' to disable.",
+    )
+    parser.add_argument(
+        "--ablation-sweep-path",
+        type=str,
+        default=str(RESULTS_DIR / "ablation_vllm_sweep_results.json"),
+        help="Path to finalized matched ablation vLLM sweep JSON, or 'none' to disable.",
+    )
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=RESULTS_DIR,
+        help="Directory for full_scale_evaluation_report.{json,md}.",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    sweep_path: Path | None = (
+        None
+        if str(args.vllm_sweep_path).strip().lower() == "none"
+        else Path(args.vllm_sweep_path)
+    )
+    ablation_path: Path | None = (
+        None
+        if str(args.ablation_sweep_path).strip().lower() == "none"
+        else Path(args.ablation_sweep_path)
+    )
+    topos = [t.strip() for t in str(args.topologies).split(",") if t.strip()]
+    print("=== RouteAegis Full-Scale Evaluation ===")
     t0 = time.time()
-    result = run_evaluation(use_live=use_live)
-    json_path, md_path = write_reports(result)
+    result = run_evaluation(
+        use_live=args.live,
+        use_local_vllm=args.use_local_vllm,
+        base_url=args.base_url,
+        model=args.model,
+        topologies=topos or TOPOLOGIES,
+        max_triage_incidents=args.max_triage_incidents,
+        skip_vllm=args.skip_vllm,
+        vllm_sweep_path=sweep_path,
+        ablation_sweep_path=ablation_path,
+    )
+    json_path, md_path = write_reports(result, out_dir=args.out_dir)
     print(f"runtime: {time.time() - t0:.1f}s")
     det = result["cnet_pipeline"]["detection"]
     print(
@@ -1366,26 +1844,44 @@ def main() -> int:
         f"TN={det['true_negatives']} FN={det['false_negatives']})"
     )
     drift = result["multiepoch_drift"]
-    st = [e["empirical_fdr"] for e in drift["static"]]
-    ac = [e["empirical_fdr"] for e in drift["aci"]]
-    print(f"Multi-epoch drift: static FDR {st}  ACI FDR {ac}  "
-          f"(static_max={drift['static_max_fdr']}, aci_max={drift['aci_max_fdr']})")
+    if drift:
+        st = [round(float(e["empirical_fdr"]), 4) for e in drift["static"]]
+        ac = [round(float(e["empirical_fdr"]), 4) for e in drift["aci"]]
+        cl = [
+            round(float(e["empirical_fdr"]), 4)
+            for e in drift.get("aci_closed_loop", [])
+        ]
+        print(
+            f"Multi-epoch real-MRT drift: static FDR {st}  Q-ACI FDR {ac}  "
+            f"Closed-Loop Q-ACI FDR {cl}  "
+            f"(static_max={drift['static_max_fdr']:.4f}, aci_max={drift['aci_max_fdr']:.4f})"
+        )
     rq1 = result["rq1_attribution"]
     print(
-        f"RQ1: acc={rq1['overall_accuracy']:.4f} macro-F1={rq1['macro_f1']:.4f} "
-        f"macro-F1(present)={rq1['macro_f1_present_classes']:.4f}"
+        f"RQ1 ({rq1.get('source')}): acc={rq1['overall_accuracy']:.4f} "
+        f"macro-F1={rq1['macro_f1']:.4f} macro-F1(present)={rq1['macro_f1_present_classes']:.4f}"
     )
-    pr = result["rq2_self_repair"]["broad_prefix"]["enterprise_edge"]["pass_rate"]
-    print(f"RQ2 (broad_prefix/EE): {pr}")
-    bq3 = result["rq3_blast_radius"]["broad_prefix"]["enterprise_edge"]
-    print(f"RQ3 (broad_prefix/EE): before={bq3['mean_blast_before_pct']}% after={bq3['mean_blast_after_pct']}%")
+    primary_key = _primary_topo_key(result["rq2_self_repair"])
+    pr = result["rq2_self_repair"][primary_key]["pass_rate"]
+    print(f"RQ2 ({primary_key}): {pr}")
+    bq3 = result["rq3_blast_radius"][primary_key]
+    print(
+        f"RQ3 ({primary_key}): before={bq3['mean_blast_before_pct']}% "
+        f"after={bq3['mean_blast_after_pct']}%"
+    )
     rq4 = result["rq4_token_efficiency"]
-    print(f"RQ4: token savings={rq4['token_savings_pct']:.1f}% tool savings={rq4['tool_call_savings_pct']:.1f}%")
+    print(
+        f"RQ4 ({rq4.get('source')}): token savings={rq4['token_savings_pct']:.1f}% "
+        f"tool savings={rq4['tool_call_savings_pct']:.1f}% "
+        f"per_call={rq4['per_call_prompt_tokens']}+{rq4['per_call_completion_tokens']}"
+    )
     print(f"Live probe: success={result['live_llm_probe'].get('success')}")
     lp = result["local_vllm_probe"]
-    print(f"Local Qwen 27B probe: success={lp.get('success')} latency={lp.get('latency_s')}s "
-          f"tokens={lp.get('prompt_tokens')}+{lp.get('completion_tokens')}"
-          + (f" error={lp.get('error')}" if lp.get("error") else ""))
+    print(
+        f"Local vLLM probe: success={lp.get('success')} latency={lp.get('latency_s')}s "
+        f"tokens={lp.get('prompt_tokens')}+{lp.get('completion_tokens')}"
+        + (f" error={lp.get('error')}" if lp.get("error") else "")
+    )
     print(f"wrote: {json_path}")
     print(f"wrote: {md_path}")
     return 0

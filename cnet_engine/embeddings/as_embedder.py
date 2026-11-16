@@ -1,322 +1,202 @@
-"""
-Deterministic AS behavioral embedder with a Gao-Rexford-augmented projection.
+"""Deterministic O(L) feature-hashing structural AS-path embedder.
 
-Generates a ``d``-dimensional behavioral vector ``v in R^d`` (default ``d=128``)
-for an Autonomous System (ASN) from semantic feature hashing of registry
-metadata (PeeringDB-style fields), peering intent, AS degree, and role. The
-design is fully deterministic and stateless, so it is reproducible across
-processes and trivially low-latency for per-update evaluation.
-
-Also encodes an ordered AS-PATH sequence into an *aggregated transit vector*
-using decaying positional weights ``w_k = exp(-decay * k) / sum(w)``.
-
-**C7 enrichment.** Beyond the base behavioral vector, the embedder exposes a
-Gao-Rexford-hierarchy projection that makes the semantic distance sensitive to
-the *commercial relationship* between the announced origin and the RPKI-
-authorized origin:
-
-* :meth:`embed_as_hierarchy` augments an AS vector with its inferred
-  Gao-Rexford tier (``customer`` / ``peer`` / ``provider``), derived from
-  PeeringDB policy (``info_type`` / ``policy_general``) and transit position /
-  degree;
-* :meth:`path_valley_free_indicator` / :meth:`path_tiers` compute the
-  **AS-path valley-free violation** indicator from the path's tier sequence;
-* :meth:`gao_rexford_nonconformity` produces the composite Gao-Rexford
-  non-conformity ``R`` in ``[0, 1]`` that
-  :mod:`cnet_engine.scoring.scorer` adds to ``S_t``.
-
-Together these make ``S_t`` cleanly separate a route leak (a valley-free
-customer-transit violation: a customer/peer re-originating a provider's prefix)
-from benign traffic engineering (routine prepending / maintenance by the
-authorized origin, which stays valley-free) — resolving the static overlap of
-the base embedding identified in the initial C6 report. See
-:mod:`cnet_engine.embeddings.gao_rexford` for the primitives.
+Maps ASNs and AS_PATH sequences into unit-norm ``dim``-dimensional vectors
+encoding:
+1. Per-ASN identity via deterministic SplitMix64 feature hashing (cached per
+   ASN for >50k updates/sec line-rate throughput).
+2. CAIDA structural topology attributes (tier, log-degree bucket, provider,
+   customer, and peer fanout buckets) when ``CAIDARelationships`` is provided.
+3. Origin-anchored positional weighting along the prepend-collapsed spine plus
+   CAIDA edge-direction transition hashes (``c2p``, ``p2p``, ``p2c``, ``unknown``).
 """
 
 from __future__ import annotations
 
-import hashlib
-from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
+import math
+import zlib
+from collections.abc import Mapping, Sequence
 
 import numpy as np
 
-from cnet_engine.embeddings.gao_rexford import (
-    CUSTOMER,
-    TIER_ORDER,
-    gao_rexford_nonconformity,
-    infer_tier,
-    tier_rank,
-    valley_free_violation,
+from cnet_engine.embeddings.gao_rexford import infer_tier
+from cnet_engine.telemetry.mrt_reader import (
+    CAIDARelationships,
+    collapse_consecutive_prepends,
 )
+from core.schema import BGPUpdate
 
-DEFAULT_DIMENSION = 128
-DEFAULT_DECAY = 0.1
+_EDGE_FEATURE_WEIGHT = 0.20
+_STRUCT_SUBSPACE_WEIGHT = 0.25
+_MASK64 = 0xFFFFFFFFFFFFFFFF
+_DIR_CODES: dict[str, int] = {"c2p": 1, "p2p": 2, "p2c": 3, "unknown": 0}
+_TIER_CODES: dict[str, int] = {"stub": 1, "transit": 2, "tier1": 3}
+
+
+def _splitmix64(x: int) -> int:
+    """Fast 64-bit mixing function (Steele et al., OOPSLA 2014)."""
+    z = (x + 0x9E3779B97F4A7C15) & _MASK64
+    z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & _MASK64
+    z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & _MASK64
+    return z ^ (z >> 31)
+
+
+def _hashed_dense_vector(seed: int, dim: int) -> np.ndarray:
+    """Deterministic unit-variance Rademacher projection in O(dim) arithmetic."""
+    out = np.empty(dim, dtype=np.float64)
+    state = seed & _MASK64
+    idx = 0
+    while idx < dim:
+        state = _splitmix64(state)
+        for shift in range(64):
+            if idx >= dim:
+                break
+            out[idx] = 1.0 if ((state >> shift) & 1) else -1.0
+            idx += 1
+    out /= math.sqrt(dim)
+    return out
 
 
 class ASEmbedder:
-    """Deterministic semantic feature-hashing embedder for AS behavior."""
+    """Deterministic O(L) line-rate structural AS and AS-path embedder."""
 
     def __init__(
         self,
-        dim: int = DEFAULT_DIMENSION,
-        decay: float = DEFAULT_DECAY,
+        dim: int = 128,
+        decay: float = 0.15,
+        caida: CAIDARelationships | None = None,
+        tier_map: Mapping[int, str] | None = None,
     ) -> None:
         if dim <= 0:
-            raise ValueError(f"dim must be positive, got {dim}")
-        if decay <= 0:
-            raise ValueError(f"decay must be positive, got {decay}")
+            raise ValueError("Embedding dimension `dim` must be positive.")
+        if decay < 0.0:
+            raise ValueError("Positional decay must be non-negative.")
         self.dim = int(dim)
         self.decay = float(decay)
+        self.caida = caida
+        self.tier_map = dict(tier_map) if tier_map is not None else None
+        self._as_cache: dict[int, np.ndarray] = {}
+        self._edge_cache: dict[tuple[int, int, int], np.ndarray] = {}
+        self._struct_cache: dict[tuple[int, int, int, int], np.ndarray] = {}
+        self._empty_vec = _hashed_dense_vector(0x454D5054595F5041, self.dim)
+        self._weights_cache: dict[int, np.ndarray] = {}
 
-    # ------------------------------------------------------------------ #
-    # Low-level hashing primitives
-    # ------------------------------------------------------------------ #
+    def _structural_features(self, asn: int) -> np.ndarray:
+        tier = infer_tier(asn, caida=self.caida, tier_map=self.tier_map)
+        tier_code = _TIER_CODES.get(tier, 1)
+        if self.caida is not None and asn in self.caida.all_asns:
+            deg = self.caida.degree(asn)
+            deg_b = int(math.log2(deg + 1))
+            prov_b = int(math.log2(len(self.caida.providers_of(asn)) + 1))
+            cust_b = int(math.log2(len(self.caida.customers_of(asn)) + 1))
+        else:
+            deg_b = 0
+            prov_b = 0
+            cust_b = 0
+        key = (tier_code, deg_b, prov_b, cust_b)
+        cached = self._struct_cache.get(key)
+        if cached is None:
+            seed = (
+                (tier_code * 0x9E3779B97F4A7C15)
+                ^ (deg_b * 0xBF58476D1CE4E5B9)
+                ^ (prov_b * 0x94D049BB133111EB)
+                ^ (cust_b * 0xD6E8FEB86659FD93)
+                ^ 0xA5A5A5A5A5A5A5A5
+            )
+            cached = _hashed_dense_vector(seed, self.dim)
+            self._struct_cache[key] = cached
+        return cached
 
-    def _feature_vector(self, features: Sequence[tuple[str, float]]) -> np.ndarray:
-        """
-        Feature-hashing projection of ``((name, weight), ...)`` into R^dim.
+    def embed_as(self, asn: int) -> np.ndarray:
+        """Return the unit-norm structural + identity embedding for *asn*."""
+        key = int(asn)
+        cached = self._as_cache.get(key)
+        if cached is not None:
+            return cached
 
-        Each feature contributes ``weight * sign`` to bucket ``index`` where
-        ``(index, sign)`` are derived from a SHA-256 digest of the feature
-        name (a deterministic two-universal hash). The result is L2-normalized
-        when nonzero so cosine distance is well-defined downstream.
-        """
-        vec = np.zeros(self.dim, dtype=np.float64)
-        for name, weight in features:
-            if weight == 0.0:
-                continue
-            digest = hashlib.sha256(name.encode("utf-8")).digest()
-            index = int.from_bytes(digest[:8], "big") % self.dim
-            sign = 1.0 if digest[8] % 2 == 0 else -1.0
-            vec[index] += sign * weight
+        id_vec = _hashed_dense_vector((key + 1) * 0x9E3779B97F4A7C15, self.dim)
+        struct_vec = self._structural_features(key)
+        vec = (
+            1.0 - _STRUCT_SUBSPACE_WEIGHT
+        ) * id_vec + _STRUCT_SUBSPACE_WEIGHT * struct_vec
         norm = float(np.linalg.norm(vec))
         if norm > 0.0:
-            vec = vec / norm
+            vec /= norm
+        self._as_cache[key] = vec
         return vec
 
-    # ------------------------------------------------------------------ #
-    # Gao-Rexford hierarchy helpers
-    # ------------------------------------------------------------------ #
-
-    def infer_asn_tier(
-        self,
-        metadata: Optional[Mapping[str, Any]] = None,
-        degree: Optional[float] = None,
-    ) -> str:
-        """Infer the Gao-Rexford tier for an AS from PeeringDB-style metadata."""
-        metadata = metadata or {}
-        return infer_tier(
-            info_type=metadata.get("info_type"),
-            policy_general=metadata.get("policy_general"),
-            degree=degree,
+    def _edge_vector(
+        self, sender_as: int, receiver_as: int, dir_code: int
+    ) -> np.ndarray:
+        key = (sender_as, receiver_as, dir_code)
+        cached = self._edge_cache.get(key)
+        if cached is not None:
+            return cached
+        seed = (
+            (sender_as * 0x9E3779B97F4A7C15)
+            ^ (receiver_as * 0xBF58476D1CE4E5B9)
+            ^ ((dir_code + 7) * 0x94D049BB133111EB)
         )
-
-    def tier_of(
-        self,
-        metadata: Optional[Mapping[str, Any]] = None,
-        degree: Optional[float] = None,
-    ) -> int:
-        """Numeric rank (0=customer, 1=peer, 2=provider) for an AS's tier."""
-        return tier_rank(self.infer_asn_tier(metadata, degree))
-
-    def path_tiers(
-        self,
-        as_path: Sequence[int],
-        tier_resolver: Optional[Callable[[int], str]] = None,
-    ) -> list[str]:
-        """Resolve the Gao-Rexford tier of every AS in an AS-PATH.
-
-        ``tier_resolver`` maps an ASN to a tier string (e.g. a registry-based
-        resolver); when absent every AS defaults to the conservative
-        ``customer`` tier (no PeeringDB data -> lowest tier).
-        """
-        if tier_resolver is None:
-            return [CUSTOMER] * len(as_path)
-        return [str(tier_resolver(int(a))) for a in as_path]
-
-    # ------------------------------------------------------------------ #
-    # Feature extraction (base behavioral vector — unchanged, deterministic)
-    # ------------------------------------------------------------------ #
-
-    def _extract_features(
-        self,
-        asn: int,
-        metadata: Optional[Mapping[str, Any]] = None,
-        degree: Optional[float] = None,
-    ) -> list[tuple[str, float]]:
-        """
-        Build the weighted semantic feature list for an AS.
-
-        Metadata keys (all optional, PeeringDB-style): ``name``, ``org_id``,
-        ``info_type``, ``policy_general``, ``has_mutual_peering``.
-        ``degree`` (optional) encodes AS degree / connectivity scale.
-        """
-        metadata = dict(metadata or {})
-        features: list[tuple[str, float]] = []
-
-        def add(key: str, value: Any, weight: float = 1.0) -> None:
-            if value is None or value == "":
-                return
-            features.append((f"{key}:{value}", weight))
-
-        # Identity features.
-        add("asn", asn, 1.0)
-        add("name", metadata.get("name"))
-        add("org", metadata.get("org_id"))
-
-        # PeeringDB semantic policy profile.
-        add("type", metadata.get("info_type"))
-        add("policy", metadata.get("policy_general"))
-        if metadata.get("has_mutual_peering") is not None:
-            add("mutual_peering", str(bool(metadata["has_mutual_peering"])))
-
-        # Topological degree / role features.
-        if degree is not None:
-            degree = float(degree)
-            if degree > 0.0:
-                # Log-scale so hub and leaf ASes are both representable.
-                add("degree", f"{np.log1p(degree):.4f}", 1.0)
-            if degree >= 100.0:
-                add("role", "hub")
-            elif degree >= 10.0:
-                add("role", "transit")
-            else:
-                add("role", "edge")
-
-        return features
-
-    def _extract_features_hierarchy(
-        self,
-        asn: int,
-        metadata: Optional[Mapping[str, Any]] = None,
-        degree: Optional[float] = None,
-        tier: Optional[str] = None,
-    ) -> list[tuple[str, float]]:
-        """Base features plus the inferred Gao-Rexford tier (a stronger feature)."""
-        features = self._extract_features(asn, metadata, degree)
-        if tier is None:
-            tier = self.infer_asn_tier(metadata, degree)
-        features.append((f"gao_rexford_tier:{tier}", 2.0))
-        features.append((f"gao_rexford_rank:{TIER_ORDER[tier]}", 1.0))
-        return features
-
-    # ------------------------------------------------------------------ #
-    # Public API
-    # ------------------------------------------------------------------ #
-
-    def embed_as(
-        self,
-        asn: int,
-        metadata: Optional[Mapping[str, Any]] = None,
-        degree: Optional[float] = None,
-    ) -> np.ndarray:
-        """Embed a single AS into a ``d``-dimensional behavioral vector."""
-        features = self._extract_features(asn, metadata, degree)
-        return self._feature_vector(features)
-
-    def embed_as_hierarchy(
-        self,
-        asn: int,
-        metadata: Optional[Mapping[str, Any]] = None,
-        degree: Optional[float] = None,
-        tier: Optional[str] = None,
-    ) -> np.ndarray:
-        """
-        Gao-Rexford-augmented ``d``-dimensional behavioral vector.
-
-        Same feature hashing as :meth:`embed_as` but with the AS's inferred
-        Gao-Rexford commercial tier (``customer`` / ``peer`` / ``provider``)
-        folded in as a first-class feature, so the vector space encodes the
-        provider/customer hierarchy of the commercial internet.
-        """
-        features = self._extract_features_hierarchy(asn, metadata, degree, tier)
-        return self._feature_vector(features)
+        vec = _hashed_dense_vector(seed, self.dim)
+        if len(self._edge_cache) < 250_000:
+            self._edge_cache[key] = vec
+        return vec
 
     def positional_weights(self, length: int) -> np.ndarray:
-        """Decaying positional weights ``w_k = exp(-decay * k) / sum(w)``."""
+        """Return normalized origin-anchored exponentially decaying weights for length ``L``."""
         if length <= 0:
-            raise ValueError(f"path length must be positive, got {length}")
-        k = np.arange(length, dtype=np.float64)
-        raw = np.exp(-self.decay * k)
-        return raw / raw.sum()
-
-    def path_valley_free_indicator(
-        self,
-        as_path: Sequence[int],
-        tier_resolver: Optional[Callable[[int], str]] = None,
-    ) -> float:
-        """Valley-free violation indicator in ``{0, 1}`` for an AS-PATH's tiers."""
-        return valley_free_violation(self.path_tiers(as_path, tier_resolver))
-
-    def gao_rexford_nonconformity(
-        self,
-        update_as_path: Sequence[int],
-        announced_asn: int,
-        authorized_asn: int,
-        tier_resolver: Optional[Callable[[int], str]] = None,
-        inv_weight: float = 0.35,
-        valley_weight: float = 0.25,
-        reorigin_weight: float = 0.4,
-    ) -> float:
-        """
-        Composite Gao-Rexford non-conformity in ``[0, 1]`` for a BGP update.
-
-        Blends unauthorized re-origin, the announced-origin-vs-authorized-origin
-        hierarchy inversion (a customer/peer re-originating a provider's prefix —
-        the valley-free customer-transit **route leak**), and the AS-path
-        valley-free violation (see
-        :func:`cnet_engine.embeddings.gao_rexford.gao_rexford_nonconformity`).
-
-        A legitimate traffic-engineering update (authorized origin, valley-free)
-        yields ``0.0``; a customer-transit route leak yields a large value.
-        """
-        path_tiers = self.path_tiers(update_as_path, tier_resolver)
-        announced_tier = (
-            path_tiers[0]
-            if path_tiers
-            else (tier_resolver(announced_asn) if tier_resolver else CUSTOMER)
-        )
-        authorized_tier = (
-            tier_resolver(authorized_asn) if tier_resolver else CUSTOMER
-        )
-        return gao_rexford_nonconformity(
-            announced_asn,
-            authorized_asn,
-            announced_tier,
-            authorized_tier,
-            path_tiers,
-            inv_weight=inv_weight,
-            valley_weight=valley_weight,
-            reorigin_weight=reorigin_weight,
-        )
+            return np.empty(0, dtype=np.float64)
+        cached = self._weights_cache.get(length)
+        if cached is not None:
+            return cached
+        dists = np.arange(length - 1, -1, -1, dtype=np.float64)
+        w = np.exp(-self.decay * dists)
+        w /= float(w.sum())
+        self._weights_cache[length] = w
+        return w
 
     def embed_path(self, as_path: Sequence[int]) -> np.ndarray:
-        """
-        Aggregate an AS-PATH into a transit vector:
+        """Encode *as_path* into a unit-norm ``(dim,)`` behavioral embedding in O(L)."""
+        collapsed = collapse_consecutive_prepends(as_path)
+        if not collapsed:
+            return self._empty_vec.copy()
 
-            v_path = sum_k w_k * v(as_path[k]),  w_k = exp(-0.1k)/sum(w)
+        weights = self.positional_weights(len(collapsed))
+        accum = np.zeros(self.dim, dtype=np.float64)
+        for asn, w in zip(collapsed, weights):
+            accum += float(w) * self.embed_as(asn)
 
-        Empty paths yield the zero vector (no transit context available).
-        """
-        if not as_path:
-            return np.zeros(self.dim, dtype=np.float64)
-        weights = self.positional_weights(len(as_path))
-        vec = np.zeros(self.dim, dtype=np.float64)
-        for weight, asn in zip(weights, as_path):
-            vec = vec + weight * self.embed_as(int(asn))
-        return vec
+        n_edges = len(collapsed) - 1
+        if n_edges > 0:
+            edge_accum = np.zeros(self.dim, dtype=np.float64)
+            for idx in range(n_edges, 0, -1):
+                sender = collapsed[idx]
+                receiver = collapsed[idx - 1]
+                dir_str = (
+                    self.caida.edge_direction(sender, receiver)
+                    if self.caida is not None
+                    else "unknown"
+                )
+                edge_accum += self._edge_vector(sender, receiver, _DIR_CODES[dir_str])
+            accum += (_EDGE_FEATURE_WEIGHT / n_edges) * edge_accum
 
-    def embed_path_hierarchy(
-        self,
-        as_path: Sequence[int],
-        tier_resolver: Optional[Callable[[int], str]] = None,
-    ) -> np.ndarray:
-        """Gao-Rexford-augmented transit vector (per-AS tier features weighted)."""
-        if not as_path:
-            return np.zeros(self.dim, dtype=np.float64)
-        weights = self.positional_weights(len(as_path))
-        vec = np.zeros(self.dim, dtype=np.float64)
-        for weight, asn in zip(weights, as_path):
-            tier = str(tier_resolver(int(asn))) if tier_resolver else None
-            vec = vec + weight * self.embed_as_hierarchy(int(asn), tier=tier)
-        return vec
+        norm = float(np.linalg.norm(accum))
+        if norm > 0.0:
+            accum /= norm
+        return accum
+
+    def embed_update(self, update: BGPUpdate) -> np.ndarray:
+        """Encode a :class:`~core.schema.BGPUpdate` into its behavioral vector."""
+        if update.as_path:
+            return self.embed_path(update.as_path)
+        if update.origin_as is not None:
+            return self.embed_as(update.origin_as)
+        if update.update_type == "W":
+            pfx_crc = zlib.crc32(update.prefix.encode("ascii"))
+            seed = (
+                (pfx_crc << 32) ^ (int(update.peer_asn) * 0x9E3779B97F4A7C15)
+            ) & _MASK64
+            return _hashed_dense_vector(seed ^ 0x5749544844524157, self.dim)
+        return self.embed_as(update.peer_asn)
+
+
+__all__ = ["ASEmbedder"]

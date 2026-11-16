@@ -45,3 +45,11 @@ topology:
       binds:
         - configs/router-rogue/daemons:/etc/frr/daemons
         - configs/router-rogue/frr.conf:/etc/frr/frr.conf
+
+  links:
+    - endpoints: ["router-ee:eth1", "router-isp1:eth1"]
+    - endpoints: ["router-ee:eth2", "router-isp2:eth1"]
+    - endpoints: ["router-isp1:eth2", "router-peer:eth1"]
+    - endpoints: ["router-isp2:eth2", "router-peer:eth2"]
+    - endpoints: ["router-isp1:eth3", "router-rogue:eth1"]
+    - endpoints: ["router-isp2:eth3", "router-rogue:eth2"]

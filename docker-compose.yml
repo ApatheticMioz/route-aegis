@@ -1,12 +1,38 @@
-version: '3.8'
-
 services:
   batfish:
-    image: batfish/all-in-one:latest
+    image: batfish/allinone:latest
     container_name: batfish_digital_twin
     ports:
       - "9997:9997"
       - "9996:9996"
     restart: unless-stopped
     environment:
-      - BATFISH_LOG_LEVEL=INFO
+      - BATFISH_LOG_LEVEL=DEBUG
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        # Run the all-in-one bundle at debug log level; keep the container
+        # alive with a simple `tail -f` on the log so we don't need to poll
+        # PIDs that docker-compose's YAML interpolation can corrupt.
+        cd /
+        java -XX:-UseCompressedOops -XX:+UseContainerSupport -XX:MaxRAMPercentage=80 \
+          -Dlog4j.configurationFile=log4j2.yaml \
+          -cp allinone-bundle.jar org.batfish.allinone.Main \
+          -runclient false \
+          -loglevel debug \
+          -coordinatorargs "-templatedirs questions -containerslocation /data/containers" > /data/coordinator.log 2>&1 &
+        cd /notebooks
+        jupyter notebook --allow-root --ip=0.0.0.0 --port=8888 > /data/jupyter.log 2>&1 &
+        # Keep container alive; tail both logs so they stream into docker logs.
+        tail -F /data/coordinator.log /data/jupyter.log
+    healthcheck:
+      # In Batfish 2026 all-in-one the standalone 9997 coordinator REST service
+      # no longer exists; the live endpoint PyBatfish talks to is the
+      # work-manager V2 API on 9996. A successful TCP connect proves the
+      # Grizzly server has bound (curl/wget are absent in the image).
+      test: ["CMD-SHELL", "python3 -c 'import socket,sys; s=socket.socket(); s.settimeout(5); s.connect((\"127.0.0.1\",9996)); s.close()' 2>/dev/null || exit 1"]
+      interval: 5s
+      timeout: 10s
+      retries: 24
+      start_period: 30s

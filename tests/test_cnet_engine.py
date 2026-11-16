@@ -1,514 +1,579 @@
-"""
-Rigorous unit tests for the CNet engine:
-AS embeddings, non-conformity scoring, Adaptive Conformal Inference (ACI),
-Benjamini-Hochberg FDR control, and the end-to-end CNetPipeline.
+"""Unit and integration tests for Stream 1 (``cnet_engine``).
+
+Covers:
+  - Deterministic O(L) feature-hashing structural ``ASEmbedder``
+  - Unlabeled ``NonConformityScorer`` (LPM supernet hijacks, MOAS, CAIDA leaks, loops/bogons)
+  - ``QuarantinedAdaptiveConformalCalibrator`` (BVA on ``q_t``, burst quarantine isolation, ``admit_verified_benign``, BH-FDR)
+  - End-to-end ``CNetPipeline`` + strict Stream-1 isolation invariant (zero ``agentic_triage`` imports)
 """
 
 from __future__ import annotations
 
+import ast
+from pathlib import Path
+
 import numpy as np
 import pytest
 
-from core.schema import AlertEnvelope, AnomalyScore, BGPUpdate
-
-from cnet_engine.embeddings.as_embedder import ASEmbedder
-from cnet_engine.scoring.scorer import NonConformityScorer, cosine_distance, euclidean_distance
+from benchmarks.routellm_232.loader import RouteLLMBenchmark
 from cnet_engine.conformal.adaptive_conformal import (
     ALPHA_MAX,
     ALPHA_MIN,
     AdaptiveConformalCalibrator,
+    QuarantinedAdaptiveConformalCalibrator,
 )
+from cnet_engine.embeddings.as_embedder import ASEmbedder
 from cnet_engine.pipeline import CNetPipeline
+from cnet_engine.scoring.scorer import (
+    NonConformityScorer,
+    cosine_distance,
+    euclidean_distance,
+)
+from cnet_engine.telemetry.mrt_reader import CAIDARelationships
+from core.schema import AlertEnvelope, AnomalyScore, BGPUpdate
 
-# ---------------------------------------------------------------------- #
-# Fixtures
-# ---------------------------------------------------------------------- #
 
-
-def make_update(
-    asn: int = 64496,
-    prefix: str = "1.1.1.0/24",
-    path=None,
-    origin: int | None = None,
-    ts: float = 1_600_000_000.0,
+def _make_update(
+    prefix: str = "198.51.100.0/24",
+    as_path: list[int] | None = None,
+    origin_as: int | None = 64496,
+    peer_asn: int = 3356,
+    ts: float = 1762000000.0,
+    update_type: str = "A",
 ) -> BGPUpdate:
-    if path is None:
-        path = [13335, 64496]
+    path = [3356, 174, 64496] if as_path is None else as_path
     return BGPUpdate(
         timestamp=ts,
-        collector="route-views2",
-        peer_ip="130.203.13.252",
-        peer_asn=13335,
+        collector="rrc00",
+        peer_ip="193.0.4.28",
+        peer_asn=peer_asn,
         prefix=prefix,
-        as_path=list(path),
-        origin_as=origin if origin is not None else asn,
-        communities=[],
-        update_type="A",
+        as_path=path,
+        origin_as=origin_as,
+        update_type=update_type,  # type: ignore[arg-type]
     )
 
 
-# ====================================================================== #
-# 1. ASEmbedder
-# ====================================================================== #
+def _toy_caida(tmp_path: Path) -> CAIDARelationships:
+    rel_file = tmp_path / "toy_caida.txt"
+    rel_file.write_text(
+        "# p2p: 3356-174; p2c: 3356->1299, 174->209, 1299->13335, 209->13335, 174->15169, 3356->6939, 6939->39326\n"
+        "3356|174|0|bgp\n"
+        "3356|1299|-1|bgp\n"
+        "174|209|-1|bgp\n"
+        "1299|13335|-1|bgp\n"
+        "209|13335|-1|bgp\n"
+        "174|15169|-1|bgp\n"
+        "3356|6939|-1|bgp\n"
+        "6939|39326|-1|bgp\n",
+        encoding="utf-8",
+    )
+    return CAIDARelationships.from_file(rel_file)
+
+
+class TestStreamIsolation:
+    def test_cnet_engine_has_zero_agentic_triage_imports(self) -> None:
+        root = Path("cnet_engine")
+        offenders: list[str] = []
+        for py_file in root.rglob("*.py"):
+            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        if alias.name.startswith("agentic_triage"):
+                            offenders.append(f"{py_file}:{alias.name}")
+                elif (
+                    isinstance(node, ast.ImportFrom)
+                    and node.module
+                    and node.module.startswith("agentic_triage")
+                ):
+                    offenders.append(f"{py_file}:{node.module}")
+        assert offenders == []
 
 
 class TestASEmbedder:
-    def test_dimension(self):
-        e = ASEmbedder(dim=128)
-        v = e.embed_as(15169)
+    def test_dimension_and_unit_norm(self) -> None:
+        emb = ASEmbedder()
+        assert emb.dim == 128
+        v = emb.embed_as(15169)
         assert v.shape == (128,)
+        assert np.isclose(np.linalg.norm(v), 1.0)
 
-    def test_custom_dimension(self):
-        e = ASEmbedder(dim=32)
-        assert e.embed_as(42).shape == (32,)
-        assert e.embed_path([1, 2, 3]).shape == (32,)
+        emb64 = ASEmbedder(dim=64, decay=0.2)
+        assert emb64.embed_path([174, 3356, 15169]).shape == (64,)
+        assert np.isclose(np.linalg.norm(emb64.embed_path([])), 1.0)
 
-    def test_determinism_across_instances(self):
-        a = ASEmbedder().embed_as(15169)
-        b = ASEmbedder().embed_as(15169)
-        assert np.array_equal(a, b)
+    def test_determinism_and_caida_structural_sensitivity(self, tmp_path: Path) -> None:
+        caida = _toy_caida(tmp_path)
+        e1 = ASEmbedder(caida=caida)
+        e2 = ASEmbedder(caida=caida)
+        assert np.array_equal(
+            e1.embed_path([3356, 1299, 13335]), e2.embed_path([3356, 1299, 13335])
+        )
 
-    def test_determinism_with_metadata(self):
-        meta = {"name": "Google LLC", "info_type": "Content", "has_mutual_peering": True}
-        a = ASEmbedder().embed_as(15169, metadata=meta, degree=120)
-        b = ASEmbedder().embed_as(15169, metadata=meta, degree=120)
-        assert np.array_equal(a, b)
+        e_plain = ASEmbedder()
+        assert not np.allclose(e1.embed_as(13335), e_plain.embed_as(13335))
+        assert not np.allclose(e1.embed_as(13335), e1.embed_as(15169))
 
-    def test_distinct_asns_distinct_vectors(self):
-        e = ASEmbedder()
-        v1, v2 = e.embed_as(13335), e.embed_as(15169)
-        assert not np.allclose(v1, v2)
+    def test_positional_weights_decay_toward_peer(self) -> None:
+        emb = ASEmbedder(decay=0.15)
+        w = emb.positional_weights(5)
+        assert np.isclose(w.sum(), 1.0)
+        assert np.all(np.diff(w) > 0.0)
+        assert emb.positional_weights(0).size == 0
+        assert np.allclose(emb.positional_weights(1), np.array([1.0]))
 
-    def test_metadata_changes_embedding(self):
-        e = ASEmbedder()
-        bare = e.embed_as(15169)
-        with_meta = e.embed_as(15169, metadata={"info_type": "NSP", "policy_general": "Open"})
-        assert not np.allclose(bare, with_meta)
+    def test_contiguous_prepends_preserve_spine_similarity(
+        self, tmp_path: Path
+    ) -> None:
+        caida = _toy_caida(tmp_path)
+        emb = ASEmbedder(caida=caida)
+        base = emb.embed_path([3356, 1299, 13335])
+        prep = emb.embed_path([3356, 1299, 13335, 13335, 13335])
+        hijack = emb.embed_path([3356, 6939, 39326])
+        assert np.dot(base, prep) > 0.99
+        assert np.dot(base, hijack) < 0.70
 
-    def test_unit_norm_when_nonzero(self):
-        e = ASEmbedder()
-        v = e.embed_as(15169)
-        assert np.linalg.norm(v) == pytest.approx(1.0)
-
-    def test_path_weights_sum_to_one(self):
-        e = ASEmbedder(decay=0.1)
-        w = e.positional_weights(10)
-        assert w.sum() == pytest.approx(1.0)
-
-    def test_path_weights_decay_exponentially(self):
-        e = ASEmbedder(decay=0.1)
-        w = e.positional_weights(5)
-        expected = np.exp(-0.1 * np.arange(5))
-        expected = expected / expected.sum()
-        assert np.allclose(w, expected)
-
-    def test_path_weight_boundary_single_element(self):
-        assert ASEmbedder().positional_weights(1)[0] == pytest.approx(1.0)
-
-    def test_path_embedding_is_weighted_sum(self):
-        e = ASEmbedder(decay=0.1)
-        path = [13335, 2914, 64496]
-        aggregated = e.embed_path(path)
-        manual = np.zeros(128)
-        for k, asn in enumerate(path):
-            manual += e.positional_weights(len(path))[k] * e.embed_as(asn)
-        assert np.allclose(aggregated, manual)
-
-    def test_empty_path_is_zero_vector(self):
-        v = ASEmbedder().embed_path([])
-        assert np.allclose(v, 0.0)
-        assert v.shape == (128,)
-
-    @pytest.mark.parametrize("dim,decay", [(0, 0.1), (128, 0.0), (-5, 0.1)])
-    def test_invalid_constructor_params(self, dim, decay):
+    @pytest.mark.parametrize(("dim", "decay"), [(0, 0.1), (-16, 0.1), (64, -0.01)])
+    def test_invalid_constructor_params(self, dim: int, decay: float) -> None:
         with pytest.raises(ValueError):
             ASEmbedder(dim=dim, decay=decay)
 
-    def test_empty_path_positional_weights_raises(self):
-        with pytest.raises(ValueError):
-            ASEmbedder().positional_weights(0)
 
-
-# ====================================================================== #
-# 2. NonConformityScorer
-# ====================================================================== #
-
-
-class TestScorer:
-    def test_cosine_distance_bounds_and_extrema(self):
+class TestNonConformityScorer:
+    def test_distance_metrics_and_validation(self) -> None:
         a = np.array([1.0, 0.0])
-        b = np.array([1.0, 0.0])
-        c = np.array([0.0, 1.0])
-        assert cosine_distance(a, a) == pytest.approx(0.0)
-        assert cosine_distance(a, c) == pytest.approx(1.0)
-        assert cosine_distance(a, -a) == pytest.approx(2.0)
-        # all distances must lie in [0, 2]
-        for x, y in ((a, c), (a, -a), (a, a)):
-            assert 0.0 <= cosine_distance(x, y) <= 2.0
-
-    def test_cosine_zero_vector_handling(self):
-        z = np.zeros(4)
-        assert cosine_distance(z, z) == pytest.approx(0.0)
-        assert cosine_distance(z, np.ones(4)) == pytest.approx(1.0)
-
-    def test_euclidean_distance(self):
-        assert euclidean_distance(np.array([0.0, 0.0]), np.array([3.0, 4.0])) == pytest.approx(5.0)
-
-    def test_score_update_bounds_cosine(self):
-        scorer = NonConformityScorer(metric="cosine")
-        for i in range(50):
-            s = scorer.score_update(make_update(asn=i * 100 + 1, path=[i * 100 + 1, 13335]))
-            assert 0.0 <= s <= 2.0
-
-    def test_identical_origin_in_path_scores_low(self):
-        scorer = NonConformityScorer()
-        same = scorer.score_update(make_update(asn=64496, path=[13335, 64496]))
-        diff = scorer.score_update(make_update(asn=64496, path=[65000, 65001, 65002]))
-        assert same < diff
-
-    def test_make_score_returns_valid_anomalyscore(self):
-        scorer = NonConformityScorer()
-        update = make_update()
-        rec = scorer.make_score(update)
-        assert isinstance(rec, AnomalyScore)
-        assert rec.prefix == update.prefix
-        assert rec.origin_as == update.origin_as
-        assert rec.as_path == update.as_path
-        assert rec.embedding_dimension == 128
-        assert rec.raw_distance == pytest.approx(scorer.score_update(update))
-
-    def test_make_score_origin_fallback_to_last_path_hop(self):
-        """When origin_as is absent, the scorer infers the origin from the path tail."""
-        scorer = NonConformityScorer()
-        update = BGPUpdate(
-            timestamp=1.0,
-            collector="rrc00",
-            peer_ip="129.145.25.120",
-            peer_asn=13335,
-            prefix="2.2.2.0/24",
-            as_path=[13335, 2914],
-            origin_as=None,
-        )
-        rec = scorer.make_score(update)
-        assert rec.origin_as == 2914
-
-    def test_make_score_origin_fallback_to_peer_when_no_path(self):
-        scorer = NonConformityScorer()
-        update = BGPUpdate(
-            timestamp=1.0,
-            collector="rrc00",
-            peer_ip="129.145.25.120",
-            peer_asn=13335,
-            prefix="2.2.2.0/24",
-            as_path=[],
-            origin_as=None,
-        )
-        rec = scorer.make_score(update)
-        assert rec.origin_as == 13335
-
-    def test_invalid_metric_rejected(self):
+        b = np.array([0.0, 1.0])
+        assert np.isclose(cosine_distance(a, a), 0.0)
+        assert np.isclose(cosine_distance(a, b), 1.0)
+        assert np.isclose(cosine_distance(a, -a), 2.0)
+        assert np.isclose(cosine_distance(np.zeros(4), a), 1.0)
+        assert np.isclose(euclidean_distance(a, b), np.sqrt(2.0))
         with pytest.raises(ValueError):
-            NonConformityScorer(metric="manhattan")
+            NonConformityScorer(metric="manhattan")  # type: ignore[arg-type]
+
+    def test_unfitted_scorer_and_make_score_fallbacks(self) -> None:
+        scorer = NonConformityScorer()
+        u = _make_update(as_path=[13335], origin_as=13335)
+        assert 0.0 <= scorer.score_update(u) <= 1.0
+        assert scorer.score_update(u) == pytest.approx(0.0, abs=1e-9)
+
+        u_no_orig = _make_update(as_path=[3356, 15169], origin_as=None)
+        s1 = scorer.make_score(u_no_orig)
+        assert isinstance(s1, AnomalyScore)
+        assert s1.origin_as == 15169
+
+        u_no_path = _make_update(
+            as_path=[], origin_as=None, peer_asn=2914, update_type="W"
+        )
+        s2 = scorer.make_score(u_no_path)
+        assert s2.origin_as == 2914
+        assert s2.raw_distance == 0.0
+
+    def test_fitted_scorer_catches_moas_subprefix_leak_and_loop_without_labels(
+        self, tmp_path: Path
+    ) -> None:
+        caida = _toy_caida(tmp_path)
+        scorer = NonConformityScorer(caida=caida)
+
+        # Unlabeled clean baseline on 198.51.100.0/24 originated by AS13335
+        clean = [
+            _make_update(
+                "198.51.100.0/24", [3356, 1299, 13335], 13335, peer_asn=3356, ts=10.0
+            ),
+            _make_update(
+                "198.51.100.0/24", [174, 209, 13335], 13335, peer_asn=174, ts=20.0
+            ),
+        ]
+        scorer.fit_baseline(clean)
+        assert scorer.is_fitted
+
+        # Benign TE: contiguous prepending + authorized TE subprefix
+        te_prep = _make_update("198.51.100.0/24", [3356, 1299, 13335, 13335], 13335)
+        te_sub = _make_update("198.51.100.0/25", [174, 209, 13335], 13335)
+        bd_prep = scorer.score_components(te_prep)
+        bd_sub = scorer.score_components(te_sub)
+        assert (
+            bd_prep.v_origin == 0.0
+            and bd_prep.v_valley == 0.0
+            and bd_prep.v_loop == 0.0
+        )
+        assert (
+            bd_sub.v_origin == 0.0 and bd_sub.v_valley == 0.0 and bd_sub.v_loop == 0.0
+        )
+        assert bd_prep.score < 0.25 and bd_sub.score < 0.25
+
+        # Subprefix hijack via LPM supernet check: AS39326 announces /25 inside /24
+        sub_hijack = _make_update("198.51.100.0/25", [3356, 6939, 39326], 39326)
+        bd_hij = scorer.score_components(sub_hijack)
+        assert bd_hij.v_origin == 1.0 and bd_hij.score >= 0.5
+
+        # Exact prefix MOAS hijack
+        moas = _make_update("198.51.100.0/24", [3356, 6939, 39326], 39326)
+        assert scorer.score_components(moas).v_origin == 1.0
+
+        # Route leak preserving legitimate origin over a p2c -> c2p valley topology
+        leak_caida_file = tmp_path / "leak.txt"
+        leak_caida_file.write_text(
+            "100|200|-1|bgp\n200|300|-1|bgp\n400|300|-1|bgp\n10|100|-1|bgp\n",
+            encoding="utf-8",
+        )
+        leak_caida = CAIDARelationships.from_file(leak_caida_file)
+        l_scorer = NonConformityScorer(caida=leak_caida)
+        l_scorer.fit_baseline([_make_update("198.51.100.0/24", [100, 200], 200)])
+        # Propagation 200->100(c2p) is valid; 200->300(p2c)->400(c2p) has valley p2c->c2p while origin==200!
+        leak = _make_update("198.51.100.0/24", [400, 300, 200], 200)
+        bd_leak = l_scorer.score_components(leak)
+        assert (
+            bd_leak.v_origin == 0.0 and bd_leak.v_valley == 1.0 and bd_leak.score >= 0.5
+        )
+
+        # Non-contiguous loop & bogon
+        poison = _make_update("198.51.100.0/24", [3356, 1299, 3356, 13335], 13335)
+        bogon = _make_update("198.51.100.0/24", [3356, 23456, 13335], 13335)
+        assert scorer.score_components(poison).v_loop == 1.0
+        assert scorer.score_components(bogon).v_loop == 1.0
 
 
-# ====================================================================== #
-# 3. AdaptiveConformalCalibrator
-# ====================================================================== #
+class TestQuarantinedACI:
+    def test_alias_exists(self) -> None:
+        assert AdaptiveConformalCalibrator is QuarantinedAdaptiveConformalCalibrator
 
+    def test_aci_step_and_bva_quantile_equality(self) -> None:
+        cal = QuarantinedAdaptiveConformalCalibrator(
+            target_alpha=0.05, window_size=200, adaptation_rate=0.05, init_alpha=0.10
+        )
+        cal.warm_fill([float(i) / 100.0 for i in range(100)])
+        q_boundary = cal._quantile()
+        # Exact boundary equality must NOT count as miscoverage (strict > check)
+        diag_eq = cal.step(q_boundary)
+        assert diag_eq["err_t"] == 0
+        assert diag_eq["alpha_next"] > 0.10
 
-def seed_window(cal: AdaptiveConformalCalibrator, scores) -> None:
-    """Reset the calibrator window to exactly the given scores (idempotent)."""
-    from collections import deque
+        diag_hi = cal.step(10.0)
+        assert diag_hi["err_t"] == 1
+        assert diag_hi["alpha_next"] < diag_eq["alpha_next"]
+        assert diag_hi["quarantined"] is True
 
-    cal._window = deque([float(s) for s in scores], maxlen=cal.window_size)
+    def test_alpha_clipped_and_invalid_params(self) -> None:
+        cal = QuarantinedAdaptiveConformalCalibrator(
+            target_alpha=0.01, window_size=50, adaptation_rate=10.0, init_alpha=0.49
+        )
+        cal.warm_fill([0.1] * 20)
+        assert cal.step(0.05)["alpha_next"] == ALPHA_MAX
+        assert cal.step(5.0, is_alert_hypothesis=True)["alpha_next"] == ALPHA_MIN
 
+        with pytest.raises(ValueError):
+            QuarantinedAdaptiveConformalCalibrator(target_alpha=1.0)
+        with pytest.raises(ValueError):
+            QuarantinedAdaptiveConformalCalibrator(window_size=0)
+        with pytest.raises(ValueError):
+            QuarantinedAdaptiveConformalCalibrator(adaptation_rate=0.0)
 
-class TestACIUpdateRule:
-    """Boundary value analysis of alpha_{t+1} = alpha_t + gamma (alpha - err_t)."""
+    def test_quarantine_isolates_500_attack_burst_from_clean_window(self) -> None:
+        cal = QuarantinedAdaptiveConformalCalibrator(
+            target_alpha=0.01, window_size=1000
+        )
+        cal.warm_fill([0.05 + 0.20 * (i / 999.0) for i in range(1000)])
+        assert len(cal) == 1000
+        clean_max_before = float(np.max(cal.clean_window()))
 
-    def test_error_one_updates_alpha_and_tightens_threshold(self):
-        """
-        BVA err_t = 1 (a miscoverage / flagged anomaly). Per the proposal rule
-        alpha_{t+1} = clip(alpha_t + gamma (alpha - err_t)): with err_t=1 the
-        term (alpha - 1) is negative, so alpha *decreases*. A smaller alpha
-        yields a *higher* (1-alpha)-quantile -> a tighter, stricter threshold
-        that reduces future false positives.
-        """
-        cal = AdaptiveConformalCalibrator(target_alpha=0.01, window_size=100, adaptation_rate=0.01)
-        seed_window(cal, [1.0, 2.0, 3.0, 4.0, 5.0])
-        q0 = cal._quantile()  # 4.96 at alpha = 0.01
-        assert q0 == pytest.approx(4.96)
-        out = cal.step(999.0)  # well above threshold -> err_t = 1
-        assert out["err_t"] == 1
-        # alpha decreases: 0.01 + 0.01 * (0.01 - 1) = 0.0001
-        assert out["alpha_next"] == pytest.approx(0.0001)
-        # isolate the ACI mechanism on the *fixed* calibration window: the
-        # smaller alpha yields a strictly higher (1-alpha)-quantile (tighter).
-        seed_window(cal, [1.0, 2.0, 3.0, 4.0, 5.0])
-        cal.alpha = out["alpha_next"]
-        assert cal._quantile() == pytest.approx(4.9996)
-        assert cal._quantile() > q0
+        # Sustained 500-update attack burst (scores 0.75..0.95)
+        burst_alerts = 0
+        for i in range(500):
+            s = 0.75 + 0.20 * ((i % 10) / 10.0)
+            diag = cal.step(s)
+            assert diag["quarantined"] is True
+            if float(diag["p_t"]) <= 0.01:
+                burst_alerts += 1
 
-    def test_error_zero_updates_alpha_and_loosens_threshold(self):
-        """
-        BVA err_t = 0 (coverage, no anomaly flagged). With err_t=0 the term
-        (alpha - 0) is positive, so alpha *increases*. A larger alpha yields a
-        *lower* (1-alpha)-quantile -> a looser, more permissive threshold.
-        """
-        cal = AdaptiveConformalCalibrator(target_alpha=0.01, window_size=100, adaptation_rate=0.01)
-        seed_window(cal, [1.0, 2.0, 3.0, 4.0, 5.0])
-        q0 = cal._quantile()  # 4.96 at alpha = 0.01
-        assert q0 == pytest.approx(4.96)
-        out = cal.step(-999.0)  # well below threshold -> err_t = 0
-        assert out["err_t"] == 0
-        # alpha increases: 0.01 + 0.01 * (0.01 - 0) = 0.0101
-        assert out["alpha_next"] == pytest.approx(0.0101)
-        # isolate the ACI mechanism on the *fixed* calibration window: the
-        # larger alpha yields a strictly lower (1-alpha)-quantile (looser).
-        seed_window(cal, [1.0, 2.0, 3.0, 4.0, 5.0])
-        cal.alpha = out["alpha_next"]
-        assert cal._quantile() == pytest.approx(4.9596)
-        assert cal._quantile() < q0
+        assert burst_alerts == 500
+        assert len(cal.quarantine_buffer()) == 500
+        assert float(np.max(cal.clean_window())) == pytest.approx(clean_max_before)
 
-    def test_boundary_score_equal_to_quantile_is_not_error(self):
-        """BVA boundary: S_t == q_t must yield err_t = 0 (strict > test)."""
-        cal = AdaptiveConformalCalibrator(target_alpha=0.5, window_size=500, adaptation_rate=0.1)
-        seed_window(cal, [1.0, 2.0, 3.0])
-        q = cal._quantile()  # with alpha=0.5: median = 2.0
-        assert q == pytest.approx(2.0)
-        out = cal.step(q)
-        assert out["err_t"] == 0
+        # Confirmed benign false-positive admission updates clean window without burst poison
+        cal.admit_verified_benign(0.32)
+        assert float(np.max(cal.clean_window())) == pytest.approx(0.32)
 
-    def test_alpha_clipped_to_bounds(self):
-        # Drive alpha up to the 0.5 cap with repeated err_t=0.
-        cal = AdaptiveConformalCalibrator(target_alpha=0.5 - 1e-9, window_size=10, adaptation_rate=1e9)
-        seed_window(cal, [100.0])
-        out = cal.step(0.0)  # err_t = 0 -> alpha pushed up
-        assert out["alpha_next"] == pytest.approx(ALPHA_MAX)
-        assert cal.alpha == pytest.approx(ALPHA_MAX)
-        # Drive alpha down to the 1e-4 floor with err_t=1.
-        cal2 = AdaptiveConformalCalibrator(target_alpha=1e-9, window_size=10, adaptation_rate=1e9)
-        seed_window(cal2, [0.0])
-        out2 = cal2.step(1000.0)  # err_t = 1 -> alpha pushed down
-        assert out2["alpha_next"] == pytest.approx(ALPHA_MIN)
-        assert cal2.alpha == pytest.approx(ALPHA_MIN)
+    def test_pvalue_formula_and_empty_window(self) -> None:
+        cal = QuarantinedAdaptiveConformalCalibrator(target_alpha=0.05, window_size=100)
+        assert cal.p_value(0.5) == 1.0
+        cal.warm_fill([0.1, 0.2, 0.3, 0.4, 0.5])
+        assert cal.p_value(0.6) == pytest.approx(1.0 / 6.0)
+        assert cal.p_value(0.3) == pytest.approx((1.0 + 3.0) / 6.0)
+        assert cal.p_value(0.05) == pytest.approx(1.0)
 
-    def test_window_is_bounded(self):
-        cal = AdaptiveConformalCalibrator(window_size=10)
-        for i in range(25):
-            cal.step(float(i))
+    def test_min_samples_warmup_guard_and_quarantine_toggles(self) -> None:
+        cal = QuarantinedAdaptiveConformalCalibrator(
+            target_alpha=0.05, window_size=100, min_samples=10, quarantine=True
+        )
+        # During cold start (< min_samples), extreme scores bootstrap _clean_window instead of starving it
+        for i in range(9):
+            diag = cal.step(float(i) * 0.1)
+            assert diag["quarantined"] is False
+        assert len(cal) == 9
+        assert cal.quarantined_count == 0
+        assert cal.total_quarantined == 0
+
+        # Next outlier at len == 9 still bootstraps the 10th sample; once len >= 10, outliers quarantine
+        assert cal.step(0.9)["quarantined"] is False
         assert len(cal) == 10
-        assert list(cal._window) == [15.0, 16.0, 17.0, 18.0, 19.0, 20.0, 21.0, 22.0, 23.0, 24.0]
+        diag_after = cal.step(5.0)
+        assert diag_after["quarantined"] is True
+        assert cal.quarantined_count == 1
+        assert cal.total_quarantined == 1
+        assert list(cal.quarantine_window) == [5.0]
 
-    def test_pvalue_formula_and_empty_window(self):
-        cal = AdaptiveConformalCalibrator(window_size=100)
-        assert cal.p_value(1.0) == 1.0  # empty window -> p = 1
-        seed_window(cal, [1.0, 2.0, 3.0, 4.0])
-        # p = (1 + #{s >= 2.0}) / (4 + 1) = (1+3)/5
-        assert cal.p_value(2.0) == pytest.approx(0.8)
-        # p = (1 + #{s >= 4.0}) / 5 = 2/5
-        assert cal.p_value(4.0) == pytest.approx(0.4)
-        # p = (1 + #{s >= 5.0}) / 5 = 1/5  (largest -> smallest p)
-        assert cal.p_value(5.0) == pytest.approx(0.2)
-        # p-values in (0, 1]
-        assert 0.0 < cal.p_value(5.0) <= 1.0
+        # force_quarantine overrides automatic rule, and quarantine=False disables quarantining
+        assert cal.step(6.0, force_quarantine=False)["quarantined"] is False
+        assert cal.step(0.01, force_quarantine=True)["quarantined"] is True
 
-    def test_invalid_params(self):
-        with pytest.raises(ValueError):
-            AdaptiveConformalCalibrator(target_alpha=0.0)
-        with pytest.raises(ValueError):
-            AdaptiveConformalCalibrator(target_alpha=1.5)
-        with pytest.raises(ValueError):
-            AdaptiveConformalCalibrator(window_size=0)
-        with pytest.raises(ValueError):
-            AdaptiveConformalCalibrator(adaptation_rate=0.0)
+        unq = QuarantinedAdaptiveConformalCalibrator(
+            target_alpha=0.05, window_size=50, quarantine=False, min_samples=5
+        )
+        unq.warmup([0.1] * 20)
+        assert unq.step(5.0)["quarantined"] is False
+        assert unq.quarantined_count == 0
+        assert len(unq) == 21
 
+        with pytest.raises(ValueError):
+            QuarantinedAdaptiveConformalCalibrator(min_samples=-1)
 
-# ====================================================================== #
-# 4. Benjamini-Hochberg FDR
-# ====================================================================== #
+    def test_no_double_alpha_update_on_benign_readmission(self) -> None:
+        cal_default = QuarantinedAdaptiveConformalCalibrator(
+            target_alpha=0.15, window_size=100, adaptation_rate=0.05
+        )
+        cal_explicit = QuarantinedAdaptiveConformalCalibrator(
+            target_alpha=0.15, window_size=100, adaptation_rate=0.05
+        )
+        baseline = [0.10 + 0.001 * i for i in range(100)]
+        cal_default.warmup(baseline)
+        cal_explicit.warmup(baseline)
+
+        diag1 = cal_default.step(0.50)
+        cal_explicit.step(0.50)
+        assert diag1["quarantined"] is True
+        alpha_after_step = float(diag1["alpha_next"])
+        assert alpha_after_step > 0.05
+        assert cal_default.alpha == pytest.approx(alpha_after_step)
+
+        # Default update_alpha=False avoids double alpha decay on closed-loop admission
+        cal_default.admit_verified_benign(0.50)
+        assert cal_default.alpha == pytest.approx(alpha_after_step)
+        assert cal_default.quarantined_count == 0
+        assert 0.50 in cal_default.clean_window()
+
+        # Opt-in update_alpha=True produces a strictly smaller second update when still > q_t
+        cal_explicit.admit_verified_benign(0.50, update_alpha=True)
+        assert cal_explicit.alpha < alpha_after_step
+
+    def test_bounded_drift_promotion_adapts_without_oracle_while_isolating_burst(
+        self,
+    ) -> None:
+        rng = np.random.default_rng(7)
+        cal = QuarantinedAdaptiveConformalCalibrator(target_alpha=0.01, window_size=500)
+        cal.warmup(rng.uniform(0.05, 0.25, size=500).tolist())
+
+        # Moderate coherent benign regime shift should promote cleanly without oracle labels
+        prom_count = 0
+        drift_scores = rng.uniform(0.24, 0.36, size=200).tolist()
+        for val in drift_scores:
+            diag = cal.step(val)
+            prom_count += int(bool(diag["promoted"]))
+        assert prom_count >= 1
+        assert float(np.max(cal.clean_window())) > 0.28
+
+        clean_max_pre_burst = float(np.max(cal.clean_window()))
+        # Severe 500-update attack burst must stay quarantined with zero drift promotion
+        burst_alerts = 0
+        burst_prom = 0
+        for val in rng.uniform(0.75, 0.95, size=500).tolist():
+            diag = cal.step(val)
+            assert diag["quarantined"] is True
+            burst_prom += int(bool(diag["promoted"]))
+            if float(diag["p_t"]) <= float(diag["eff_alpha"]):
+                burst_alerts += 1
+        assert burst_prom == 0
+        assert burst_alerts == 500
+        assert float(np.max(cal.clean_window())) == pytest.approx(clean_max_pre_burst)
 
 
 class TestBenjaminiHochberg:
-    def test_classic_textbook_case(self):
-        """
-        m=10, alpha=0.05. Step-up BH: p_(1)=0.001<=0.005 and p_(2)=0.008<=0.010
-        pass, but p_(3)=0.039>0.015 fails, so the largest passing rank is 2.
-        """
-        p = [0.001, 0.008, 0.039, 0.041, 0.042, 0.063, 0.078, 0.177, 0.185, 0.253]
-        order, rejected, _flags = AdaptiveConformalCalibrator.benjamini_hochberg(p, 0.05)
-        assert rejected == [0, 1]
+    def test_bh_boundaries_and_step_up(self) -> None:
+        pvals = [0.001, 0.008, 0.039, 0.041, 0.50]
+        _order, rej_idx, rej_flags = (
+            QuarantinedAdaptiveConformalCalibrator.benjamini_hochberg(pvals, alpha=0.05)
+        )
+        # k=3 threshold = (3/5)*0.05 = 0.03 < 0.039, k=2 threshold = 0.02 >= 0.008
+        assert rej_idx == [0, 1]
+        assert rej_flags == [True, True, False, False, False]
 
-    def test_no_rejection_when_most_significant_misses_threshold(self):
-        p = [0.06, 0.1, 0.4, 0.9]
-        _order, rejected, flags = AdaptiveConformalCalibrator.benjamini_hochberg(p, 0.05)
-        assert rejected == []
-        assert flags == [False] * 4
+        # Step-up drags in p=0.025 at k=2 when alpha=0.05 (k=2 threshold = 0.025 exact BVA!)
+        _, rej_step, _ = QuarantinedAdaptiveConformalCalibrator.benjamini_hochberg(
+            [0.024, 0.025, 0.90, 0.95], alpha=0.05
+        )
+        assert rej_step == [0, 1]
 
-    def test_step_up_drags_in_less_significant_hypothesis(self):
-        """
-        Step-up property: p_(1)=0.04 misses its own k=1 threshold (m=2: 0.025),
-        but p_(2)=0.04999 passes the k=2 threshold (0.05), so the largest
-        passing rank is 2 and *both* hypotheses are rejected.
-        """
-        p = [0.04, 0.04999]
-        _order, rejected, _ = AdaptiveConformalCalibrator.benjamini_hochberg(p, 0.05)
-        assert rejected == [0, 1]
-
-    def test_clear_separation_rejects_only_top_ranks(self):
-        """
-        m=5, alpha=0.05: thresholds k/5*0.05 = 0.01,0.02,0.03,0.04,0.05.
-        p_(1)=1e-6, p_(2)=1e-4, p_(3)=0.01 all pass; p_(4)=0.2 fails -> reject 1..3.
-        """
-        p = [1e-6, 1e-4, 0.01, 0.2, 0.5]
-        _order, rejected, _ = AdaptiveConformalCalibrator.benjamini_hochberg(p, 0.05)
-        assert rejected == [0, 1, 2]
-
-    def test_empty_batch(self):
-        order, rejected, flags = AdaptiveConformalCalibrator.benjamini_hochberg([], 0.01)
-        assert rejected == [] and flags == [] and order.size == 0
-
-    def test_invalid_alpha_rejected(self):
+        order_e, idx_e, flags_e = (
+            QuarantinedAdaptiveConformalCalibrator.benjamini_hochberg([], 0.05)
+        )
+        assert order_e.size == 0 and idx_e == [] and flags_e == []
         with pytest.raises(ValueError):
-            AdaptiveConformalCalibrator.benjamini_hochberg([0.5], 0.0)
-        with pytest.raises(ValueError):
-            AdaptiveConformalCalibrator.benjamini_hochberg([0.5], 1.0)
-
-    def test_single_pvalue(self):
-        _order, rejected, _ = AdaptiveConformalCalibrator.benjamini_hochberg([0.005], 0.01)
-        assert rejected == [0]
-        _order, rejected, _ = AdaptiveConformalCalibrator.benjamini_hochberg([0.02], 0.01)
-        assert rejected == []
-
-    def test_empirical_fdr_bounded_under_null(self):
-        """Monte-Carlo: null p-values (uniform) -> empirical FDR within the nominal bound."""
-        rng = np.random.default_rng(0)
-        alpha = 0.05
-        total_rej = 0
-        runs = 300
-        for _ in range(runs):
-            m = 100
-            p = rng.uniform(0, 1, m)  # all null
-            _order, rejected, _ = AdaptiveConformalCalibrator.benjamini_hochberg(p, alpha)
-            total_rej += len(rejected)
-        # Expected rejections under all-null ~ <= alpha * m per run.
-        avg_rej = total_rej / runs
-        assert avg_rej <= alpha * 100 + 1  # small tolerance for MC noise
-
-    def test_mixture_case_ground_truth(self):
-        """Known ground truth: 3 planted signals with tiny p-values, 100 nulls."""
-        rng = np.random.default_rng(42)
-        p = rng.uniform(0, 1, 103).tolist()
-        # plant signals at indices 5, 50, 99
-        p[5] = 1e-9
-        p[50] = 1e-10
-        p[99] = 1e-7
-        alpha = 0.01
-        _order, rejected, _ = AdaptiveConformalCalibrator.benjamini_hochberg(p, alpha)
-        # All three planted signals must be detected...
-        assert {5, 50, 99} <= set(rejected)
-        # ...and the FDR of detected nulls must be within the nominal bound
-        n_null_rej = len(rejected) - 3
-        assert n_null_rej / max(len(rejected), 1) <= 0.1
+            QuarantinedAdaptiveConformalCalibrator.benjamini_hochberg([0.01], 0.0)
 
 
-# ====================================================================== #
-# 5. End-to-end CNetPipeline
-# ====================================================================== #
+class TestCNetPipelineIntegration:
+    def test_pipeline_envelope_contract_and_withdrawal_isolation(
+        self, tmp_path: Path
+    ) -> None:
+        caida = _toy_caida(tmp_path)
+        pipe = CNetPipeline(caida=caida, fdr_alpha=0.01, window_size=500)
+        clean = [
+            _make_update("198.51.100.0/24", [3356, 1299, 13335], 13335, ts=float(i))
+            for i in range(150)
+        ]
+        pipe.fit_baseline(clean)
+        assert len(pipe.calibrator) == 150
 
+        wd = _make_update("198.51.100.0/24", [], None, update_type="W", ts=999.0)
+        env_wd = pipe.process(wd)
+        assert isinstance(env_wd, AlertEnvelope)
+        assert env_wd.is_alert is False
+        assert env_wd.conformal_p_value == 1.0
+        assert len(pipe.calibrator) == 150  # withdrawal did not enter clean window
 
-def benign_update(i: int) -> BGPUpdate:
-    """A well-behaved update: announced origin == last AS-PATH hop (valley-free)."""
-    return make_update(asn=i * 1000 + 1, path=[13335, 15169, i * 1000 + 1], ts=float(i))
+        attack = _make_update("198.51.100.0/25", [3356, 6939, 39326], 39326, ts=1000.0)
+        env_att = pipe.process(attack)
+        assert env_att.is_alert is True
+        assert env_att.ground_truth_label is None
 
-
-def hijack_update(i: int) -> BGPUpdate:
-    """A hijack-style update: announced origin is foreign to the path implied."""
-    return make_update(asn=i * 5000 + 3, path=[13335, 15169, 44388], ts=1e9 + float(i))
-
-
-def _adaptive_calibrator() -> AdaptiveConformalCalibrator:
-    """Adaptive calibrator: starts loose (0.5) and tightens under ACI."""
-    return AdaptiveConformalCalibrator(
-        target_alpha=0.1, window_size=50, adaptation_rate=0.01, init_alpha=0.5
-    )
-
-
-class TestPipeline:
-    def test_single_update_emits_valid_envelope(self):
-        pipe = CNetPipeline(fdr_alpha=0.1)
-        env = pipe.process(make_update())
-        assert isinstance(env, AlertEnvelope)
-        assert env.target_prefix == "1.1.1.0/24"
-        assert env.announced_origin_as == 64496
-        assert env.as_path == [13335, 64496]
-        assert env.collector == "route-views2"
-        assert 0.0 <= env.conformal_p_value <= 1.0
-        assert isinstance(env.is_alert, bool)
-        assert env.raw_anomaly_score >= 0.0
-        assert env.fdr_threshold == 0.1
-
-    def test_envelope_deterministic_for_same_update(self):
-        a = CNetPipeline(fdr_alpha=0.1).process(make_update(ts=123.0))
-        b = CNetPipeline(fdr_alpha=0.1).process(make_update(ts=123.0))
-        assert a.incident_id == b.incident_id
-        assert a.raw_anomaly_score == pytest.approx(b.raw_anomaly_score)
-        assert a.conformal_p_value == pytest.approx(b.conformal_p_value)
-        assert a.is_alert == b.is_alert
-
-    def test_calibrated_pipeline_flags_outlier(self):
-        """
-        After a benign calibration phase (valley-free updates, origin = last
-        path hop), ACI tightens the quantile; a hijack-style update with a
-        foreign announced origin then breaches the threshold and is alerted.
-        """
-        pipe = CNetPipeline(calibrator=_adaptive_calibrator(), fdr_alpha=0.2)
-        # Calibrate on a steady stream of benign updates: zero false alarms.
-        benign_alerts = 0
-        for i in range(70):
-            env = pipe.process(benign_update(i))
-            benign_alerts += int(env.is_alert)
-        assert benign_alerts == 0
-
-        # A hijack-style update (announced origin foreign to path) alerts.
-        env = pipe.process(hijack_update(0))
+    def test_pipeline_uses_adaptive_alpha_t_and_no_double_alpha(
+        self, tmp_path: Path
+    ) -> None:
+        caida = _toy_caida(tmp_path)
+        cal = QuarantinedAdaptiveConformalCalibrator(
+            target_alpha=0.01,
+            window_size=200,
+            adaptation_rate=0.05,
+            init_alpha=0.20,
+        )
+        pipe = CNetPipeline(
+            caida=caida, calibrator=cal, fdr_alpha=0.01, window_size=200
+        )
+        # Baseline of 60 updates: only 1/60 uses secondary transit [174, 1299, 13335]
+        # while the remaining 59 use [3356, 1299, 13335] (so unseen shift has p_t in (0.01, 0.20])
+        baseline = [
+            _make_update(
+                "198.51.100.0/24",
+                [174, 1299, 13335] if i == 55 else [3356, 1299, 13335],
+                13335,
+                ts=float(i),
+            )
+            for i in range(60)
+        ]
+        # Add 2 higher-score prepends so p_t(shift) = (1 + 2) / 61 ≈ 0.049 > 0.01
+        baseline.append(
+            _make_update("198.51.100.0/24", [3356, 174, 1299, 13335], 13335, ts=60.0)
+        )
+        pipe.fit_baseline(baseline)
+        # Mild shift [174, 1299, 13335] has p_t > target_alpha=0.01, yet <= init_alpha=0.20
+        mid = _make_update("198.51.100.0/24", [174, 1299, 13335], 13335, ts=200.0)
+        expected_alpha_t = pipe.calibrator.alpha
+        assert expected_alpha_t == pytest.approx(0.20)
+        env = pipe.process(mid)
+        assert env.fdr_threshold == pytest.approx(expected_alpha_t)
+        assert 0.01 < env.conformal_p_value <= expected_alpha_t
         assert env.is_alert is True
-        assert env.conformal_p_value <= 0.2
-        assert env.raw_anomaly_score >= 1.0  # semantic mismatch signature
 
-    def test_batch_bh_gating(self):
-        pipe = CNetPipeline(calibrator=_adaptive_calibrator(), fdr_alpha=0.2)
-        # calibrate on a benign stream
-        for i in range(60):
-            pipe.process(benign_update(i))
-        # batch: 10 benign + 3 hijack-style outliers
-        updates = [benign_update(i) for i in range(10)]
-        outliers = [hijack_update(j) for j in range(3)]
-        envelopes = pipe.process_batch(updates + outliers)
-        assert len(envelopes) == 13
-        assert all(isinstance(e, AlertEnvelope) for e in envelopes)
-        # benign updates are not certified; all three hijacks are
-        assert not any(e.is_alert for e in envelopes[:10])
-        assert all(e.is_alert for e in envelopes[10:])
-        # envelopes carry per-update p-values and the batch FDR threshold
-        assert all(0.0 <= e.conformal_p_value <= 1.0 for e in envelopes)
-        assert all(e.fdr_threshold == 0.2 for e in envelopes)
+        # Verify pipeline.admit_verified_benign preserves alpha (update_alpha=False default)
+        alpha_before_admit = pipe.calibrator.alpha
+        pipe.admit_verified_benign(
+            mid, score=env.raw_anomaly_score, update_baseline=False
+        )
+        assert pipe.calibrator.alpha == pytest.approx(alpha_before_admit)
 
-    def test_batch_is_empty_for_empty_input(self):
-        assert CNetPipeline().process_batch([]) == []
+    def test_end_to_end_routellm_232_no_oracle(self) -> None:
+        caida_path = Path("benchmarks/data/20261101.as-rel2.txt.bz2")
+        if not caida_path.exists():
+            pytest.skip("CAIDA file not present")
+        caida = CAIDARelationships.from_file(caida_path)
+        bench = RouteLLMBenchmark()
+        rib = bench.load_rib_baseline()
+        roas = bench.load_roa_table()
+        incidents, updates = bench.to_shuffled_bgp_updates(seed=42)
 
-    def test_is_alert_strictly_follows_fdr_decision(self):
-        """is_alert must equal (p <= alpha) in streaming single-hypothesis mode."""
-        pipe = CNetPipeline(calibrator=_adaptive_calibrator(), fdr_alpha=0.2)
-        for i in range(80):
-            env = pipe.process(benign_update(i))
-            assert env.is_alert == (env.conformal_p_value <= 0.2)
+        # Confirm benchmark includes realistic unseen benign customer prefixes absent from RIB
+        rib_prefixes = {u.prefix for u in rib}
+        roa_prefixes = {r["prefix"] for r in roas}
+        unseen_benign = [
+            inc
+            for inc in incidents
+            if inc["ground_truth_label"] == "benign_traffic_engineering"
+            and inc["target_prefix"] not in rib_prefixes
+            and inc["target_prefix"] in roa_prefixes
+        ]
+        assert len(unseen_benign) >= 2
 
-    def test_calibration_mode_only_learns(self):
-        """In calibration-only mode the calibrator window is untouched."""
-        cal = AdaptiveConformalCalibrator(target_alpha=0.01, window_size=100, adaptation_rate=0.01)
-        pipe = CNetPipeline(calibrator=cal, calibration=False, fdr_alpha=0.01)
-        before = len(cal)
-        env = pipe.process(benign_update(0))
-        assert len(cal) == before  # window not advanced in calibration-only mode
-        assert isinstance(env, AlertEnvelope)
+        pipe = CNetPipeline(caida=caida, fdr_alpha=0.01, window_size=1000)
+        pipe.fit_baseline(rib)
+        envelopes = pipe.process_batch(
+            updates, incident_ids=[i["incident_id"] for i in incidents]
+        )
+
+        assert len(envelopes) == 232
+        tp = fp = fn = tn = 0
+        alerted_categories: set[str] = set()
+        for inc, env in zip(incidents, envelopes):
+            assert env.ground_truth_label is None
+            cat = inc["ground_truth_label"]
+            is_attack = cat != "benign_traffic_engineering"
+            if env.is_alert:
+                alerted_categories.add(cat)
+            if is_attack and env.is_alert:
+                tp += 1
+            elif not is_attack and env.is_alert:
+                fp += 1
+            elif is_attack and not env.is_alert:
+                fn += 1
+            else:
+                tn += 1
+
+        assert tp == 172 and fn == 0
+        # Realistic benign TE edge cases naturally cross the zero-token boundary into Stream 2
+        assert 2 <= fp <= 7 and tn == 60 - fp
+        assert len(alerted_categories) == 5
+
+    def test_process_batch_bh_threshold_governs_is_alert_without_err_bypass(
+        self, tmp_path: Path
+    ) -> None:
+        caida = _toy_caida(tmp_path)
+        cal = QuarantinedAdaptiveConformalCalibrator(
+            target_alpha=0.01,
+            window_size=200,
+            init_alpha=0.45,
+        )
+        pipe = CNetPipeline(
+            caida=caida, calibrator=cal, fdr_alpha=0.01, window_size=200
+        )
+        baseline = [
+            _make_update("198.51.100.0/24", [3356, 1299, 13335], 13335, ts=float(i))
+            for i in range(60)
+        ] + [
+            _make_update(
+                "198.51.100.0/24", [3356, 174, 1299, 13335], 13335, ts=60.0 + i
+            )
+            for i in range(4)
+        ]
+        pipe.fit_baseline(baseline)
+
+        # Mild shifted batch has err_t == 1 at init_alpha=0.45 yet fails BH at fdr_alpha=0.01
+        mild_batch = [
+            _make_update("198.51.100.0/24", [174, 1299, 13335], 13335, ts=200.0 + i)
+            for i in range(5)
+        ]
+        envs = pipe.process_batch(mild_batch)
+        assert len(envs) == 5
+        for env in envs:
+            assert env.is_alert is (env.conformal_p_value <= env.fdr_threshold)
+            assert env.is_alert is False
+            assert env.fdr_threshold == pytest.approx(0.002)

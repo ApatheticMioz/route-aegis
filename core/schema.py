@@ -3,33 +3,56 @@ Core Pydantic interface contracts for the CNet x Agentic AI research monorepo.
 Defines the zero-token event boundary, telemetry models, and digital-twin verification schemas.
 """
 
-from typing import List, Dict, Any, Optional, Literal
+from typing import Any, Literal
+
 from pydantic import BaseModel, Field
 
 
 class BGPUpdate(BaseModel):
     """Raw parsed BGP update extracted from MRT dumps (CAIDA/RouteViews/RIPE RIS)."""
-    timestamp: float = Field(..., description="UNIX epoch timestamp of the route update")
+
+    timestamp: float = Field(
+        ..., description="UNIX epoch timestamp of the route update"
+    )
     collector: str = Field(..., description="Collector ID, e.g., rrc00, route-views2")
-    peer_ip: str = Field(..., description="BGP peer IP address emitting the announcement")
-    peer_asn: int = Field(..., description="Autonomous System Number of the announcing peer")
-    prefix: str = Field(..., description="CIDR IPv4/IPv6 prefix announced, e.g., 1.1.1.0/24")
-    as_path: List[int] = Field(default_factory=list, description="Ordered AS-PATH list")
-    origin_as: Optional[int] = Field(None, description="Inferred or explicitly announced origin AS")
-    communities: List[str] = Field(default_factory=list, description="BGP community strings attached")
-    update_type: Literal["A", "W"] = Field("A", description="A for Announcement, W for Withdrawal")
+    peer_ip: str = Field(
+        ..., description="BGP peer IP address emitting the announcement"
+    )
+    peer_asn: int = Field(
+        ..., description="Autonomous System Number of the announcing peer"
+    )
+    prefix: str = Field(
+        ..., description="CIDR IPv4/IPv6 prefix announced, e.g., 1.1.1.0/24"
+    )
+    as_path: list[int] = Field(default_factory=list, description="Ordered AS-PATH list")
+    origin_as: int | None = Field(
+        None, description="Inferred or explicitly announced origin AS"
+    )
+    communities: list[str] = Field(
+        default_factory=list, description="BGP community strings attached"
+    )
+    update_type: Literal["A", "W"] = Field(
+        "A", description="A for Announcement, W for Withdrawal"
+    )
 
 
 class AnomalyScore(BaseModel):
     """Telemetry deviation score computed by the behavioral embedding model."""
+
     incident_id: str
     timestamp: float
     prefix: str
     origin_as: int
-    as_path: List[int]
-    raw_distance: float = Field(..., description="Euclidean or cosine distance from historical AS centroid")
-    embedding_dimension: int = Field(128, description="Dimension of the AS behavioral embedding")
-    regime_id: str = Field("default", description="Temporal network regime or policy era ID")
+    as_path: list[int]
+    raw_distance: float = Field(
+        ..., description="Euclidean or cosine distance from historical AS centroid"
+    )
+    embedding_dimension: int = Field(
+        128, description="Dimension of the AS behavioral embedding"
+    )
+    regime_id: str = Field(
+        "default", description="Temporal network regime or policy era ID"
+    )
 
 
 class AlertEnvelope(BaseModel):
@@ -37,65 +60,97 @@ class AlertEnvelope(BaseModel):
     The Zero-Token Event Gating Contract (CS 3001 -> AI 4015 boundary).
     The downstream Agent remains dormant until awakened by an AlertEnvelope where is_alert is True.
     """
-    incident_id: str = Field(..., description="Unique deterministic incident identifier")
-    timestamp: float = Field(..., description="Epoch timestamp when the statistical alarm triggered")
-    target_prefix: str = Field(..., description="Target CIDR prefix under anomaly investigation")
-    announced_origin_as: int = Field(..., description="Origin AS announced in the anomalous path")
-    as_path: List[int] = Field(..., description="Full AS-PATH sequence of the anomalous route")
+
+    incident_id: str = Field(
+        ..., description="Unique deterministic incident identifier"
+    )
+    timestamp: float = Field(
+        ..., description="Epoch timestamp when the statistical alarm triggered"
+    )
+    target_prefix: str = Field(
+        ..., description="Target CIDR prefix under anomaly investigation"
+    )
+    announced_origin_as: int = Field(
+        ..., description="Origin AS announced in the anomalous path"
+    )
+    as_path: list[int] = Field(
+        ..., description="Full AS-PATH sequence of the anomalous route"
+    )
     collector: str = Field(..., description="Observation point collector ID")
-    raw_anomaly_score: float = Field(..., description="Non-conformity score computed over embeddings")
-    conformal_p_value: float = Field(..., description="Marginal or blockwise conformal p-value")
-    fdr_threshold: float = Field(0.01, description="Target FDR significance level alpha (e.g., 0.01)")
-    is_alert: bool = Field(True, description="True if p-value <= (k/m)*alpha under Benjamini-Hochberg")
-    ground_truth_label: Optional[str] = Field(None, description="Benchmark label (e.g. subprefix_hijack, leak)")
+    raw_anomaly_score: float = Field(
+        ..., description="Non-conformity score computed over embeddings"
+    )
+    conformal_p_value: float = Field(
+        ..., description="Marginal or blockwise conformal p-value"
+    )
+    fdr_threshold: float = Field(
+        0.01, description="Target FDR significance level alpha (e.g., 0.01)"
+    )
+    is_alert: bool = Field(
+        True, description="True if p-value <= (k/m)*alpha under Benjamini-Hochberg"
+    )
+    ground_truth_label: str | None = Field(
+        None, description="Benchmark label (e.g. subprefix_hijack, leak)"
+    )
 
 
 class RPKIValidationFact(BaseModel):
     """Cryptographic Route Origin Authorization (ROA) ground truth."""
+
     prefix: str
     origin_as: int
     status: Literal["VALID", "INVALID", "NOT_FOUND"]
-    authorized_max_length: Optional[int] = None
-    authorized_asn: Optional[int] = None
+    authorized_max_length: int | None = None
+    authorized_asn: int | None = None
 
 
 class PeeringDBFact(BaseModel):
     """Commercial interconnect intent retrieved from PeeringDB."""
+
     asn: int
     name: str
-    org_id: Optional[int] = None
-    info_type: Optional[str] = None  # e.g., "NSP", "Content", "Enterprise"
-    policy_general: Optional[str] = None  # "Open", "Selective", "Restrictive"
+    org_id: int | None = None
+    info_type: str | None = None  # e.g., "NSP", "Content", "Enterprise"
+    policy_general: str | None = None  # "Open", "Selective", "Restrictive"
     has_mutual_peering: bool = False
 
 
 class LookingGlassFact(BaseModel):
     """Global route propagation visibility retrieved via looking glass (RIPEstat/RouteViews)."""
+
     prefix: str
-    visibility_percentage: float = Field(..., description="Percentage of RIS collectors seeing this route")
+    visibility_percentage: float = Field(
+        ..., description="Percentage of RIS collectors seeing this route"
+    )
     total_peers_seeing: int
     longest_as_path_len: int
     shortest_as_path_len: int
+    exact_prefix_seen: bool = True
+    observed_origin_asns: list[int] = Field(default_factory=list)
+    covering_prefix: str | None = None
+    covering_origin_asns: list[int] = Field(default_factory=list)
 
 
 class TriageDiagnosis(BaseModel):
     """Attribution and root-cause classification generated by the autonomous agent."""
+
     incident_id: str
     classification: Literal[
         "subprefix_hijack",
         "exact_prefix_hijack",
         "route_leak",
         "as_path_poisoning",
-        "benign_traffic_engineering"
+        "benign_traffic_engineering",
     ]
     confidence_score: float = Field(..., ge=0.0, le=1.0)
     evidence_summary: str
-    facts_consulted: Dict[str, Any] = Field(default_factory=dict)
+    facts_consulted: dict[str, Any] = Field(default_factory=dict)
     rationale: str
 
 
 class CandidateMitigation(BaseModel):
     """Vendor-compliant routing policy synthesized to isolate anomalous path."""
+
     incident_id: str
     vendor: Literal["cisco_ios", "cisco_iosxr", "juniper_junos"]
     policy_type: Literal["route_map", "prefix_list", "community_filter"]
@@ -105,11 +160,16 @@ class CandidateMitigation(BaseModel):
 
 class BatfishVerificationResult(BaseModel):
     """Digital-twin simulation verification output from Batfish."""
+
     incident_id: str
     passed: bool
     reachability_preserved: bool
     loop_free: bool
-    blackholed_prefixes: List[str] = Field(default_factory=list)
-    collateral_blast_radius_pct: float = Field(0.0, description="Percentage of legitimate traffic dropped")
-    simulation_traceback: Optional[str] = None
-    repair_iteration: int = Field(0, description="Self-repair iteration counter (bounded by K <= 3)")
+    blackholed_prefixes: list[str] = Field(default_factory=list)
+    collateral_blast_radius_pct: float = Field(
+        0.0, description="Percentage of legitimate traffic dropped"
+    )
+    simulation_traceback: str | None = None
+    repair_iteration: int = Field(
+        0, description="Self-repair iteration counter (bounded by K <= 3)"
+    )

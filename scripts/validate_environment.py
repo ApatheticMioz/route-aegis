@@ -29,13 +29,15 @@ def main() -> int:
         try:
             __import__(module_name)
             print(f"  OK   {module_name:12s} ({description})")
-        except Exception as exc:
+        except (ImportError, OSError, RuntimeError, ValueError) as exc:
             failures += 1
             print(f"  FAIL {module_name:12s} ({description}): {exc}")
 
     # Smoke-check the core schema contract actually works, not just imports.
     if not failures:
-        from core.schema import AlertEnvelope  # noqa: F401
+        from core.schema import AlertEnvelope
+
+        _ = AlertEnvelope.model_fields
         print("  OK   core.schema.AlertEnvelope instantiable contract")
 
     if failures:
