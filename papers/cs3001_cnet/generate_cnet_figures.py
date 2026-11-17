@@ -1,4 +1,4 @@
-"""Generate clean, publication-grade seaborn figures for RouteAegis-CNet (Springer LNCS)."""
+"""Generate publication-grade seaborn figures for RouteAegis-CNet following Cleveland & McGill / Tufte / Wilke principles."""
 from __future__ import annotations
 
 import json
@@ -14,8 +14,7 @@ RESULTS_DIR = ROOT / "results"
 OUT_DIR = Path(__file__).resolve().parent / "figures"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
-# Clean academic seaborn theme
-sns.set_theme(style="whitegrid", context="paper", font_scale=1.05)
+sns.set_theme(style="whitegrid", context="paper", font_scale=1.02)
 PALETTE = sns.color_palette("colorblind")
 
 
@@ -24,8 +23,8 @@ def load_json(name: str) -> dict:
         return json.load(f)
 
 
-def gen_fig1_and_fig3(report: dict) -> None:
-    """Fig 1: Score distribution across RouteLLM-232; Fig 3: BH step-up rejection curve."""
+def gen_fig1_and_fig3() -> None:
+    """Fig 1: Score separation across RouteLLM-232; Fig 3: BH step-up rejection curve."""
     import sys
 
     sys.path.insert(0, str(ROOT))
@@ -58,22 +57,23 @@ def gen_fig1_and_fig3(report: dict) -> None:
     pvals = []
     for env in envelopes:
         lbl = pretty_cls[label_map[env.incident_id]]
-        rows.append({"Class": lbl, "Score": env.raw_anomaly_score, "Alerted": env.is_alert})
+        gate_state = "Alerted" if env.is_alert else "Dormant"
+        rows.append({"Class": lbl, "Score": env.raw_anomaly_score, "Gate": gate_state})
         pvals.append(env.conformal_p_value)
 
     df = pd.DataFrame(rows)
 
-    # Fig 1: Clean horizontal boxplot + stripplot
-    fig, ax = plt.subplots(figsize=(6.2, 3.2))
+    # Fig 1: Horizontal boxplot + stripplot with clean legend placed outside above
+    fig, ax = plt.subplots(figsize=(6.0, 3.3))
     sns.boxplot(
         data=df,
         x="Score",
         y="Class",
         order=order,
         color=PALETTE[0],
-        width=0.52,
+        width=0.50,
         fliersize=0,
-        boxprops={"alpha": 0.35},
+        boxprops={"alpha": 0.25},
         ax=ax,
     )
     sns.stripplot(
@@ -81,39 +81,39 @@ def gen_fig1_and_fig3(report: dict) -> None:
         x="Score",
         y="Class",
         order=order,
-        hue="Alerted",
-        palette={False: PALETTE[7], True: PALETTE[3]},
+        hue="Gate",
+        palette={"Dormant": PALETTE[7], "Alerted": PALETTE[3]},
         size=3.5,
-        alpha=0.75,
-        jitter=0.2,
+        alpha=0.78,
+        jitter=0.20,
         ax=ax,
     )
-    ax.axvline(0.2982, color=PALETTE[7], linestyle="--", linewidth=1.1, label="Max dormant (0.298)")
-    ax.axvline(0.5257, color=PALETTE[3], linestyle=":", linewidth=1.2, label="Min alerted (0.526)")
+    ax.axvline(0.2982, color=PALETTE[7], linestyle="--", linewidth=1.2, label="Max dormant (0.298)")
+    ax.axvline(0.5257, color=PALETTE[3], linestyle=":", linewidth=1.3, label="Min alerted (0.526)")
     ax.set_xlabel("Non-Conformity Score $S_t$")
     ax.set_ylabel("")
-    ax.set_xlim(0.05, 1.0)
+    ax.set_xlim(0.08, 1.0)
     handles, labels = ax.get_legend_handles_labels()
-    ax.legend(handles=handles[:4], frameon=True, fontsize=8, loc="lower right")
+    ax.legend(handles[:4], labels[:4], frameon=True, fontsize=8, loc="lower center", bbox_to_anchor=(0.5, 1.02), ncol=2)
     sns.despine(ax=ax)
     fig.tight_layout()
     fig.savefig(OUT_DIR / "fig1_score_distribution.pdf", bbox_inches="tight")
     plt.close(fig)
 
-    # Fig 3: BH step-up rejection curve
+    # Fig 3: BH step-up rejection curve (tight y-scale around alpha=0.01)
     p_sorted = np.sort(np.asarray(pvals))
     ranks = np.arange(1, len(p_sorted) + 1)
     bh_line = (ranks / len(p_sorted)) * 0.01
 
-    fig, ax = plt.subplots(figsize=(6.0, 3.0))
+    fig, ax = plt.subplots(figsize=(5.8, 3.1))
     df_bh = pd.DataFrame({"Rank $k$": ranks, "Ordered $p_{(k)}$": p_sorted, "BH Threshold $(k/m)\\alpha$": bh_line})
-    sns.lineplot(data=df_bh, x="Rank $k$", y="Ordered $p_{(k)}$", color=PALETTE[0], linewidth=1.8, label="Ordered $p_{(k)}$", ax=ax)
+    sns.lineplot(data=df_bh, x="Rank $k$", y="Ordered $p_{(k)}$", color=PALETTE[0], linewidth=1.9, label="Ordered $p_{(k)}$", ax=ax)
     sns.lineplot(data=df_bh, x="Rank $k$", y="BH Threshold $(k/m)\\alpha$", color=PALETTE[3], linestyle="--", linewidth=1.5, label="BH line $(k/m)\\alpha$", ax=ax)
-    ax.axvline(176, color=PALETTE[2], linestyle=":", linewidth=1.3, label="$k^* = 176$")
+    ax.axvline(176, color=PALETTE[2], linestyle=":", linewidth=1.4, label="Cutoff $k^* = 176$")
     ax.set_xlabel("Sorted Hypothesis Rank $k$")
     ax.set_ylabel("Conformal $p$-value")
-    ax.set_ylim(-0.002, 0.05)
-    ax.legend(frameon=True, fontsize=8.5, loc="upper left")
+    ax.set_ylim(-0.0005, 0.016)
+    ax.legend(frameon=True, fontsize=8.2, loc="upper left")
     sns.despine(ax=ax)
     fig.tight_layout()
     fig.savefig(OUT_DIR / "fig3_bh_rejection.pdf", bbox_inches="tight")
@@ -121,45 +121,45 @@ def gen_fig1_and_fig3(report: dict) -> None:
 
 
 def gen_fig2_multiepoch_drift(report: dict) -> None:
-    """Fig 2: Multi-epoch drift quantile tracking & empirical FDR."""
+    """Fig 2: Multi-epoch drift tracking against benign p99 & empirical FDR."""
     drift = report["multiepoch_drift"]
+    summaries = drift["epoch_summaries"]
     epochs = ["Epoch 0\n(2024 Base)", "Epoch 1\n(2025 Time)", "Epoch 2\n(2026 Peer)"]
 
     rows_q = []
     rows_fdr = []
     for idx, ep_lbl in enumerate(epochs):
-        st = drift["static"][idx]
-        ol = drift["aci"][idx]
-        cl = drift["aci_closed_loop"][idx]
+        s = summaries[idx]
         rows_q.extend([
-            {"Epoch": ep_lbl, "Method": "Static Cutoff", "Threshold": st["final_q_t"]},
-            {"Epoch": ep_lbl, "Method": "Q-ACI (Open-Loop)", "Threshold": ol["final_q_t"]},
-            {"Epoch": ep_lbl, "Method": "Q-ACI (Closed-Loop)", "Threshold": cl["final_q_t"]},
+            {"Epoch": ep_lbl, "Series": "Benign $p_{99}$", "Value": s["benign_p99_score"]},
+            {"Epoch": ep_lbl, "Series": "Static Cutoff", "Value": drift["static_threshold"]},
+            {"Epoch": ep_lbl, "Series": "Q-ACI (Open)", "Value": s["q_t_final"]},
+            {"Epoch": ep_lbl, "Series": "Q-ACI (Closed)", "Value": s["qaci_closed_q_t_final"]},
         ])
         rows_fdr.extend([
-            {"Epoch": ep_lbl, "Method": "Static Cutoff", "FDR (%)": st["empirical_fdr"] * 100},
-            {"Epoch": ep_lbl, "Method": "Q-ACI (Open-Loop)", "FDR (%)": ol["empirical_fdr"] * 100},
-            {"Epoch": ep_lbl, "Method": "Q-ACI (Closed-Loop)", "FDR (%)": cl["empirical_fdr"] * 100},
+            {"Epoch": ep_lbl, "Method": "Static Cutoff", "FDR (%)": s["static_fdr"] * 100},
+            {"Epoch": ep_lbl, "Method": "Q-ACI (Open)", "FDR (%)": s["qaci_fdr"] * 100},
+            {"Epoch": ep_lbl, "Method": "Q-ACI (Closed)", "FDR (%)": s["qaci_closed_fdr"] * 100},
         ])
 
-    fig, axes = plt.subplots(1, 2, figsize=(9.2, 3.2))
+    fig, axes = plt.subplots(1, 2, figsize=(9.4, 3.3))
     sns.lineplot(
         data=pd.DataFrame(rows_q),
         x="Epoch",
-        y="Threshold",
-        hue="Method",
-        style="Method",
+        y="Value",
+        hue="Series",
+        style="Series",
         markers=True,
         dashes=False,
-        palette=[PALETTE[7], PALETTE[0], PALETTE[2]],
+        palette=[PALETTE[1], PALETTE[7], PALETTE[0], PALETTE[2]],
         linewidth=1.8,
-        markersize=7,
+        markersize=6.5,
         ax=axes[0],
     )
-    axes[0].set_title("(a) Adaptive Quantile Tracking $\\hat{q}_t$", fontsize=10)
-    axes[0].set_ylabel("Threshold $\\hat{q}_t$")
+    axes[0].set_title("(a) Threshold Tracking vs. Benign $p_{99}$", fontsize=10)
+    axes[0].set_ylabel("Score / Threshold")
     axes[0].set_xlabel("")
-    axes[0].legend(frameon=True, fontsize=8, loc="upper left")
+    axes[0].legend(frameon=True, fontsize=7.6, loc="lower center", bbox_to_anchor=(0.5, 1.12), ncol=2)
 
     sns.barplot(
         data=pd.DataFrame(rows_fdr),
@@ -173,7 +173,7 @@ def gen_fig2_multiepoch_drift(report: dict) -> None:
     axes[1].set_title("(b) Empirical False Discovery Rate", fontsize=10)
     axes[1].set_ylabel("FDR (%)")
     axes[1].set_xlabel("")
-    axes[1].legend(frameon=True, fontsize=8, loc="upper left")
+    axes[1].legend(frameon=True, fontsize=7.6, loc="lower center", bbox_to_anchor=(0.5, 1.12), ncol=2)
 
     for ax in axes:
         sns.despine(ax=ax)
@@ -183,45 +183,76 @@ def gen_fig2_multiepoch_drift(report: dict) -> None:
 
 
 def gen_fig4_burst_quarantine(mrt: dict) -> None:
-    """Fig 4: Sustained 500-attack burst quarantine performance."""
+    """Fig 4: Sustained 500-attack burst quarantine (Cleveland dot plot + F1-vs-FDR plane)."""
     burst = mrt["sustained_500_burst_quarantine"]["methods"]
     method_map = [
-        ("quarantined_aci", "Q-ACI (Ours)"),
-        ("naive_aci", "Naive ACI"),
-        ("static_conformal", "Static Conformal"),
-        ("gaussian_4sigma", "Gaussian 4$\\sigma$"),
-        ("isolation_forest", "IForest"),
-        ("lof", "LOF"),
+        ("quarantined_aci", "Q-ACI (Ours)", (-2, -24)),
+        ("lof", "LOF", (5, 7)),
+        ("gaussian_4sigma", "Gaussian 4$\\sigma$", (-2, -14)),
+        ("static_conformal", "Static Conformal", (7, 4)),
+        ("isolation_forest", "IForest", (6, 3)),
+        ("naive_aci", "Naive ACI", (-42, 6)),
     ]
-    rows_rec = []
-    rows_f1 = []
-    for key, label in method_map:
+
+    rows_dot = []
+    rows_2d = []
+    for key, label, offset in method_map:
         d = burst[key]
-        rows_rec.extend([
-            {"Method": label, "Metric": "Burst Recall (%)", "Value": d["burst_500"]["recall"] * 100},
-            {"Method": label, "Metric": "Probe Recall (%)", "Value": d["post_burst_probes"]["recall"] * 100},
+        rows_dot.extend([
+            {"Method": label, "Metric": "Burst Recall (%)", "Recall (%)": d["burst_500"]["recall"] * 100},
+            {"Method": label, "Metric": "Probe Recall (%)", "Recall (%)": d["post_burst_probes"]["recall"] * 100},
         ])
-        rows_f1.extend([
-            {"Method": label, "Metric": "Overall F1 (%)", "Value": d["overall"]["f1"] * 100},
-            {"Method": label, "Metric": "Overall FDR (%)", "Value": d["overall"]["fdr"] * 100},
-        ])
+        rows_2d.append({
+            "Method": label,
+            "Overall FDR (%)": d["overall"]["fdr"] * 100,
+            "Overall F1 (%)": d["overall"]["f1"] * 100,
+            "Offset": offset,
+        })
 
-    fig, axes = plt.subplots(1, 2, figsize=(9.4, 3.2))
-    sns.barplot(data=pd.DataFrame(rows_rec), x="Method", y="Value", hue="Metric", palette=[PALETTE[0], PALETTE[2]], ax=axes[0])
-    axes[0].set_title("(a) Burst and Post-Burst Probe Recall", fontsize=10)
-    axes[0].set_ylabel("Recall (%)")
-    axes[0].set_xlabel("")
-    axes[0].tick_params(axis="x", rotation=20)
-    axes[0].set_ylim(0, 108)
-    axes[0].legend(frameon=True, fontsize=8, loc="lower right")
+    fig, axes = plt.subplots(1, 2, figsize=(9.4, 3.3))
 
-    sns.barplot(data=pd.DataFrame(rows_f1), x="Method", y="Value", hue="Metric", palette=[PALETTE[1], PALETTE[3]], ax=axes[1])
-    axes[1].set_title("(b) Overall F1 vs. False Discovery Rate", fontsize=10)
-    axes[1].set_ylabel("Percentage (%)")
-    axes[1].set_xlabel("")
-    axes[1].tick_params(axis="x", rotation=20)
+    # Panel (a): Cleveland dot plot for Burst & Probe Recall
+    df_dot = pd.DataFrame(rows_dot)
+    sns.stripplot(
+        data=df_dot,
+        x="Recall (%)",
+        y="Method",
+        hue="Metric",
+        palette=[PALETTE[0], PALETTE[2]],
+        size=8,
+        jitter=False,
+        dodge=0.25,
+        ax=axes[0],
+    )
+    axes[0].set_title("(a) Burst & Post-Burst Probe Recall", fontsize=10)
+    axes[0].set_xlim(-5, 108)
+    axes[0].set_ylabel("")
+    axes[0].legend(frameon=True, fontsize=8, loc="lower center", bbox_to_anchor=(0.5, 1.12), ncol=2)
+
+    # Panel (b): Overall FDR (%) vs Overall F1 (%) trade-off plane (top-left is optimal)
+    df_2d = pd.DataFrame(rows_2d)
+    sns.scatterplot(
+        data=df_2d,
+        x="Overall FDR (%)",
+        y="Overall F1 (%)",
+        hue="Method",
+        palette="colorblind",
+        s=110,
+        legend=False,
+        ax=axes[1],
+    )
+    for _, row in df_2d.iterrows():
+        ox, oy = row["Offset"]
+        axes[1].annotate(
+            row["Method"],
+            (row["Overall FDR (%)"], row["Overall F1 (%)"]),
+            xytext=(ox, oy),
+            textcoords="offset points",
+            fontsize=8,
+        )
+    axes[1].set_title("(b) Overall F1 vs. FDR (Top-Left Ideal)", fontsize=10)
+    axes[1].set_xlim(-2, 28)
     axes[1].set_ylim(0, 108)
-    axes[1].legend(frameon=True, fontsize=8, loc="upper right")
 
     for ax in axes:
         sns.despine(ax=ax)
@@ -231,44 +262,56 @@ def gen_fig4_burst_quarantine(mrt: dict) -> None:
 
 
 def gen_fig5_combined_and_120k(mrt: dict) -> None:
-    """Fig 5: Combined peer-regime drift + burst & 120k stream alert rate."""
+    """Fig 5: Combined peer-regime drift + burst (F1 vs Drift FPR) & 120k live stream alert rate."""
     comb = mrt["combined_drift_burst"]["methods"]
     s120k = mrt["continuous_100k_stream"]["methods"]
     method_map = [
-        ("closed_loop_quarantined_aci", "Closed-Loop Q-ACI"),
-        ("quarantined_aci", "Q-ACI (Open)"),
-        ("gaussian_4sigma", "Gaussian 4$\\sigma$"),
-        ("static_conformal", "Static Conformal"),
-        ("lof", "LOF"),
-        ("naive_aci", "Naive ACI"),
-        ("isolation_forest", "IForest"),
+        ("closed_loop_quarantined_aci", "Closed-Loop Q-ACI", (5, 3)),
+        ("quarantined_aci", "Q-ACI (Open)", (5, -9)),
+        ("gaussian_4sigma", "Gaussian 4$\\sigma$", (5, -3)),
+        ("static_conformal", "Static Conformal", (-48, 6)),
+        ("lof", "LOF", (5, 2)),
+        ("naive_aci", "Naive ACI", (5, 2)),
+        ("isolation_forest", "IForest", (5, -4)),
     ]
-    rows_comb = []
+
+    rows_2d = []
     rows_120k = []
-    for key, label in method_map:
+    for key, label, offset in method_map:
         d = comb[key]
-        rows_comb.extend([
-            {"Method": label, "Metric": "Overall F1 (%)", "Value": d["overall"]["f1"] * 100},
-            {"Method": label, "Metric": "Burst Recall (%)", "Value": d["burst_500"]["recall"] * 100},
-            {"Method": label, "Metric": "Drift FPR (%)", "Value": d["covariate_drift"]["fpr"] * 100},
-        ])
+        rows_2d.append({
+            "Method": label,
+            "Drift FPR (%)": d["covariate_drift"]["fpr"] * 100,
+            "Overall F1 (%)": d["overall"]["f1"] * 100,
+            "Offset": offset,
+        })
         rows_120k.append({"Method": label, "Alert Rate (%)": s120k[key]["alert_rate"] * 100})
 
     fig, axes = plt.subplots(1, 2, figsize=(9.6, 3.3))
-    sns.barplot(
-        data=pd.DataFrame(rows_comb),
-        x="Method",
-        y="Value",
-        hue="Metric",
-        palette=[PALETTE[0], PALETTE[2], PALETTE[3]],
+
+    df_2d = pd.DataFrame(rows_2d)
+    sns.scatterplot(
+        data=df_2d,
+        x="Drift FPR (%)",
+        y="Overall F1 (%)",
+        hue="Method",
+        palette="colorblind",
+        s=110,
+        legend=False,
         ax=axes[0],
     )
-    axes[0].set_title("(a) Combined Peer-Regime Drift + 500-Burst", fontsize=10)
-    axes[0].set_ylabel("Percentage (%)")
-    axes[0].set_xlabel("")
-    axes[0].tick_params(axis="x", rotation=24)
-    axes[0].set_ylim(0, 108)
-    axes[0].legend(frameon=True, fontsize=7.8, loc="upper right")
+    for _, row in df_2d.iterrows():
+        ox, oy = row["Offset"]
+        axes[0].annotate(
+            row["Method"],
+            (row["Drift FPR (%)"], row["Overall F1 (%)"]),
+            xytext=(ox, oy),
+            textcoords="offset points",
+            fontsize=7.8,
+        )
+    axes[0].set_title("(a) Drift FPR vs. Overall F1 (Top-Left Ideal)", fontsize=10)
+    axes[0].set_xlim(-1.5, 24.5)
+    axes[0].set_ylim(-5, 108)
 
     sns.barplot(
         data=pd.DataFrame(rows_120k),
@@ -291,35 +334,36 @@ def gen_fig5_combined_and_120k(mrt: dict) -> None:
 
 
 def gen_fig6_multiyear(mrt: dict) -> None:
-    """Fig 6: Multi-year (2021-2026) CAIDA + RIPE RIS evaluation."""
+    """Fig 6: Multi-year (2021-2026) F1 trajectories & aggregate Recall-FDR tradeoff."""
     my = mrt["multiyear_drift"]
     years_data = my["years"]
     agg_data = my["aggregate"]
 
     method_map = [
-        ("quarantined_aci", "Q-ACI (Ours)"),
-        ("naive_aci", "Naive ACI"),
-        ("static_conformal", "Static Conformal"),
-        ("gaussian_4sigma", "Gaussian 4$\\sigma$"),
-        ("isolation_forest", "IForest"),
-        ("lof", "LOF"),
+        ("quarantined_aci", "Q-ACI (Ours)", (-44, 5)),
+        ("naive_aci", "Naive ACI", (5, 3)),
+        ("static_conformal", "Static Conformal", (-42, -10)),
+        ("gaussian_4sigma", "Gaussian 4$\\sigma$", (-45, -10)),
+        ("isolation_forest", "IForest", (-20, -11)),
+        ("lof", "LOF", (5, -4)),
     ]
     rows_yr = []
     for y_item in years_data:
         yr = str(y_item["year"])
-        for key, label in method_map:
+        for key, label, _ in method_map:
             rows_yr.append({"Year": yr, "Method": label, "F1 (%)": y_item["methods"][key]["f1"] * 100})
 
     rows_agg = []
-    for key, label in method_map:
+    for key, label, offset in method_map:
         d = agg_data[key]
-        rows_agg.extend([
-            {"Method": label, "Metric": "Recall (%)", "Value": d["recall"] * 100},
-            {"Method": label, "Metric": "F1 (%)", "Value": d["f1"] * 100},
-            {"Method": label, "Metric": "FDR (%)", "Value": d["fdr"] * 100},
-        ])
+        rows_agg.append({
+            "Method": label,
+            "Aggregate FDR (%)": d["fdr"] * 100,
+            "Aggregate Recall (%)": d["recall"] * 100,
+            "Offset": offset,
+        })
 
-    fig, axes = plt.subplots(1, 2, figsize=(9.6, 3.3))
+    fig, axes = plt.subplots(1, 2, figsize=(9.6, 3.4))
     sns.lineplot(
         data=pd.DataFrame(rows_yr),
         x="Year",
@@ -334,23 +378,32 @@ def gen_fig6_multiyear(mrt: dict) -> None:
         ax=axes[0],
     )
     axes[0].set_title("(a) Annual F1 Trajectory (2021--2026)", fontsize=10)
-    axes[0].set_ylim(-5, 100)
-    axes[0].legend(frameon=True, fontsize=7.5, loc="lower left")
+    axes[0].set_ylim(-5, 98)
+    axes[0].legend(frameon=True, fontsize=7.5, loc="lower center", bbox_to_anchor=(0.5, 1.12), ncol=3)
 
-    sns.barplot(
-        data=pd.DataFrame(rows_agg),
-        x="Method",
-        y="Value",
-        hue="Metric",
-        palette=[PALETTE[0], PALETTE[2], PALETTE[3]],
+    df_agg = pd.DataFrame(rows_agg)
+    sns.scatterplot(
+        data=df_agg,
+        x="Aggregate FDR (%)",
+        y="Aggregate Recall (%)",
+        hue="Method",
+        palette="colorblind",
+        s=110,
+        legend=False,
         ax=axes[1],
     )
-    axes[1].set_title("(b) Five-Year Aggregate Performance", fontsize=10)
-    axes[1].set_ylabel("Percentage (%)")
-    axes[1].set_xlabel("")
-    axes[1].tick_params(axis="x", rotation=22)
-    axes[1].set_ylim(0, 100)
-    axes[1].legend(frameon=True, fontsize=8, loc="upper right")
+    for _, row in df_agg.iterrows():
+        ox, oy = row["Offset"]
+        axes[1].annotate(
+            row["Method"],
+            (row["Aggregate FDR (%)"], row["Aggregate Recall (%)"]),
+            xytext=(ox, oy),
+            textcoords="offset points",
+            fontsize=8,
+        )
+    axes[1].set_title("(b) Five-Year Recall vs. FDR (Top-Left Ideal)", fontsize=10)
+    axes[1].set_xlim(10, 70)
+    axes[1].set_ylim(18, 95)
 
     for ax in axes:
         sns.despine(ax=ax)
@@ -362,12 +415,12 @@ def gen_fig6_multiyear(mrt: dict) -> None:
 def main() -> None:
     report = load_json("full_scale_evaluation_report.json")
     mrt = load_json("mrt_stream_benchmark.json")
-    gen_fig1_and_fig3(report)
+    gen_fig1_and_fig3()
     gen_fig2_multiepoch_drift(report)
     gen_fig4_burst_quarantine(mrt)
     gen_fig5_combined_and_120k(mrt)
     gen_fig6_multiyear(mrt)
-    print("Generated all 6 CNet seaborn figures in", OUT_DIR)
+    print("Regenerated all 6 CNet seaborn figures cleanly.")
 
 
 if __name__ == "__main__":

@@ -155,7 +155,7 @@ Fitted strictly on unlabeled baseline routes at $\alpha=0.01$ (window 1,000), St
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=0.92\columnwidth]{figures/fig1_confusion_heatmap.pdf}
+\includegraphics[width=0.84\columnwidth]{figures/fig1_confusion_heatmap.pdf}
 \caption{Phase-2 attribution confusion matrix for \texttt{qwen3.8-27b} ($n=176$ alerted incidents; 94.32\% accuracy, 86.79\% macro-$F_1$).}
 \label{fig:confusion_heatmap}
 \end{figure}
@@ -219,7 +219,7 @@ To isolate the causal effect of external grounding, prompt scaffolding, and tool
 \begin{figure*}[t]
 \centering
 \includegraphics[width=0.88\textwidth]{figures/fig2_repair_blast_radius.pdf}
-\caption{Live closed-loop bounded self-repair ($n=176$ alerted, $\mathrm{L1+L2}$ PyBatfish on Cisco IOS-XR). (a) Cumulative certification rate across iterations. (b) Mean collateral blast radius reduction.}
+\caption{Live closed-loop bounded self-repair ($n=176$ alerted, $\mathrm{L1+L2}$ PyBatfish on Cisco IOS-XR). (a) Marginal certification yield and cumulative pass rate by repair step. (b) Mean collateral blast radius reduction.}
 \label{fig:repair_blast_radius}
 \end{figure*}
 
@@ -227,7 +227,7 @@ On the 176-incident sweep (Fig.~\ref{fig:repair_blast_radius}), first-shot synth
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=0.88\textwidth]{figures/fig5_batfish_tier_pareto.pdf}
+\includegraphics[width=0.85\textwidth]{figures/fig5_batfish_tier_pareto.pdf}
 \caption{Dual-tier Batfish verifier benchmark ($n=48$ cases across IOS-XR and JunOS). (a) Latency vs.\ soundness Pareto frontier. (b) Defect catch rate by category.}
 \label{fig:batfish_tier}
 \end{figure*}
@@ -255,8 +255,8 @@ To evaluate why static linting cannot replace a digital twin, we benchmarked 48 
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=0.88\textwidth]{figures/fig3_token_pareto.pdf}
-\caption{Zero-token gating efficiency under metered \texttt{qwen3.8-27b} inference. (a) Conformal significance sweep $\alpha$. (b) Metered token consumption.}
+\includegraphics[width=0.85\textwidth]{figures/fig3_token_pareto.pdf}
+\caption{Zero-token gating efficiency under metered \texttt{qwen3.8-27b} inference. (a) Log-scale conformal significance sweep $\alpha$. (b) Per-incident token distribution across repair depth ($n=176$).}
 \label{fig:token_pareto}
 \end{figure*}
 
@@ -266,8 +266,8 @@ Across the 176 awakened incidents, the metered \texttt{qwen3.8-27b} sweep consum
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=0.88\textwidth]{figures/fig6_dataplane_sweep.pdf}
-\caption{Containerlab v0.83.0 + FRRouting 8.4 data-plane sweep ($n=147$ Batfish-certified policies). (a) Withdrawal and preservation rates by class. (b) Kernel FIB convergence latency distribution.}
+\includegraphics[width=0.84\textwidth]{figures/fig6_dataplane_sweep.pdf}
+\caption{Containerlab v0.83.0 + FRRouting 8.4 data-plane sweep ($n=147$ Batfish-certified policies, $145$ converged). (a) Per-class kernel FIB withdrawal latency. (b) Aggregate withdrawal latency distribution.}
 \label{fig:dataplane_sweep}
 \end{figure*}
 

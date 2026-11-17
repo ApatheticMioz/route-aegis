@@ -1,4 +1,4 @@
-"""Generate clean, publication-grade seaborn figures for RouteAegis Agentic Triage (IEEE NOMS)."""
+"""Generate publication-grade seaborn figures for RouteAegis Agentic Triage following Cleveland & McGill / Tufte / Wilke principles."""
 from __future__ import annotations
 
 import json
@@ -14,7 +14,7 @@ RESULTS_DIR = ROOT / "results"
 OUT_DIR = Path(__file__).resolve().parent / "figures"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
-sns.set_theme(style="whitegrid", context="paper", font_scale=1.05)
+sns.set_theme(style="whitegrid", context="paper", font_scale=1.02)
 PALETTE = sns.color_palette("colorblind")
 
 
@@ -37,7 +37,7 @@ def gen_fig1_confusion(local_vllm: dict) -> None:
     short_names = ["Subprefix", "Exact-Prefix", "Route Leak", "AS-Path Pois.", "Benign TE"]
     mat = np.array([[cm.get(gt, {}).get(pred, 0) for pred in classes] for gt in classes])
 
-    fig, ax = plt.subplots(figsize=(5.2, 4.0))
+    fig, ax = plt.subplots(figsize=(5.0, 3.8))
     sns.heatmap(
         mat,
         annot=True,
@@ -60,16 +60,30 @@ def gen_fig1_confusion(local_vllm: dict) -> None:
 
 
 def gen_fig2_repair_blast(local_vllm: dict) -> None:
-    """Fig 2: Bounded self-repair Pass@k & collateral blast radius reduction."""
+    """Fig 2: Marginal repair yield per iteration & collateral blast radius reduction."""
     run = local_vllm["runs"][0]
     rm_all = run["repair_metrics"]
     rm_mal = run["repair_metrics_malicious_only"]
 
-    rows_pass = []
-    for k in range(4):
-        key = f"pass_rate_k{k}"
-        rows_pass.append({"Iteration": f"k={k}", "Cohort": "All Alerts (n=176)", "Pass Rate (%)": rm_all[key] * 100})
-        rows_pass.append({"Iteration": f"k={k}", "Cohort": "Malicious (n=172)", "Pass Rate (%)": rm_mal[key] * 100})
+    c0 = rm_all["pass_k0_count"]
+    c1 = rm_all["pass_k1_count"] - rm_all["pass_k0_count"]
+    c2 = rm_all["pass_k2_count"] - rm_all["pass_k1_count"]
+    c3 = rm_all["pass_k3_count"] - rm_all["pass_k2_count"]
+    unc = rm_all["uncertified_total_count"]
+
+    df_yield = pd.DataFrame([
+        {"Stage": "k=0\n(Initial)", "Count": c0, "Outcome": "Certified"},
+        {"Stage": "k=1\n(Repair 1)", "Count": c1, "Outcome": "Certified"},
+        {"Stage": "k=2\n(Repair 2)", "Count": c2, "Outcome": "Certified"},
+        {"Stage": "k=3\n(Repair 3)", "Count": c3, "Outcome": "Certified"},
+        {"Stage": "Uncert.\n(Blocked)", "Count": unc, "Outcome": "Blocked"},
+    ])
+    cum_rates = [
+        rm_all["pass_rate_k0"] * 100,
+        rm_all["pass_rate_k1"] * 100,
+        rm_all["pass_rate_k2"] * 100,
+        rm_all["pass_rate_k3"] * 100,
+    ]
 
     rows_blast = [
         {"Stage": "Initial (k=0)", "Cohort": "All Alerts (n=176)", "Blast Radius (%)": rm_all["mean_first_blast_pct"]},
@@ -78,23 +92,25 @@ def gen_fig2_repair_blast(local_vllm: dict) -> None:
         {"Stage": "Final (k<=3)", "Cohort": "Malicious (n=172)", "Blast Radius (%)": rm_mal["mean_final_blast_pct"]},
     ]
 
-    fig, axes = plt.subplots(1, 2, figsize=(9.0, 3.1))
-    sns.lineplot(
-        data=pd.DataFrame(rows_pass),
-        x="Iteration",
-        y="Pass Rate (%)",
-        hue="Cohort",
-        style="Cohort",
-        markers=True,
-        dashes=False,
-        palette=[PALETTE[0], PALETTE[2]],
-        linewidth=2.0,
-        markersize=7,
+    fig, axes = plt.subplots(1, 2, figsize=(9.2, 3.2))
+
+    sns.barplot(
+        data=df_yield,
+        x="Stage",
+        y="Count",
+        hue="Outcome",
+        palette={"Certified": PALETTE[0], "Blocked": PALETTE[3]},
+        dodge=False,
         ax=axes[0],
     )
-    axes[0].set_title("(a) Cumulative Batfish Certification (Pass@k)", fontsize=10)
-    axes[0].set_ylim(0, 100)
-    axes[0].legend(frameon=True, fontsize=8.5, loc="lower right")
+    for idx, val in enumerate([c0, c1, c2, c3, unc]):
+        lbl = f"{val}" if idx == 4 else f"{val}\n({cum_rates[idx]:.1f}%)"
+        axes[0].text(idx, val + 2.5, lbl, ha="center", va="bottom", fontsize=7.8)
+    axes[0].set_title("(a) Batfish Certification Yield by Repair Step (n=176)", fontsize=10)
+    axes[0].set_ylabel("Incident Count (Cum. Pass%)")
+    axes[0].set_xlabel("")
+    axes[0].set_ylim(0, 96)
+    axes[0].legend(frameon=True, fontsize=8, loc="upper right")
 
     sns.barplot(
         data=pd.DataFrame(rows_blast),
@@ -106,8 +122,8 @@ def gen_fig2_repair_blast(local_vllm: dict) -> None:
     )
     axes[1].set_title("(b) Mean Collateral Blast Radius Reduction", fontsize=10)
     axes[1].set_xlabel("")
-    axes[1].set_ylim(0, 7.5)
-    axes[1].legend(frameon=True, fontsize=8.5, loc="upper right")
+    axes[1].set_ylim(0, 7.2)
+    axes[1].legend(frameon=True, fontsize=8, loc="upper right")
 
     for ax in axes:
         sns.despine(ax=ax)
@@ -116,10 +132,8 @@ def gen_fig2_repair_blast(local_vllm: dict) -> None:
     plt.close(fig)
 
 
-def gen_fig3_token_pareto(report: dict) -> None:
-    """Fig 3: Conformal significance sweep & metered token isolation."""
-    rq4 = report["rq4_token_efficiency"]
-    # Sweep alpha values on RouteLLM-232
+def gen_fig3_token_pareto(local_vllm: dict) -> None:
+    """Fig 3: Log-scale conformal sweep & per-incident token cost by repair depth."""
     import sys
 
     sys.path.insert(0, str(ROOT))
@@ -142,22 +156,24 @@ def gen_fig3_token_pareto(report: dict) -> None:
         tp = sum(1 for inc, e in zip(incidents, envs) if e.is_alert and inc["ground_truth_label"] != "benign_traffic_engineering")
         n_mal = sum(1 for inc in incidents if inc["ground_truth_label"] != "benign_traffic_engineering")
         sweep_rows.append({
-            "Alpha": str(a),
+            "Alpha": a,
             "Malicious Recall (%)": (tp / n_mal) * 100.0,
             "Token Savings (%)": ((len(incidents) - n_alerts) / len(incidents)) * 100.0,
         })
 
-    df_sw = pd.DataFrame(sweep_rows)
-    df_melt = df_sw.melt(id_vars="Alpha", var_name="Metric", value_name="Percentage (%)")
+    df_melt = pd.DataFrame(sweep_rows).melt(id_vars="Alpha", var_name="Metric", value_name="Percentage (%)")
 
-    tok_rows = [
-        {"Pipeline": "Continuous (n=232)", "Phase": "Prompt Tokens", "Tokens (M)": rq4["continuous_baseline"]["prompt_tokens"] / 1e6},
-        {"Pipeline": "Continuous (n=232)", "Phase": "Completion Tokens", "Tokens (M)": rq4["continuous_baseline"]["completion_tokens"] / 1e6},
-        {"Pipeline": "Event-Gated (n=176)", "Phase": "Prompt Tokens", "Tokens (M)": rq4["event_gated"]["prompt_tokens"] / 1e6},
-        {"Pipeline": "Event-Gated (n=176)", "Phase": "Completion Tokens", "Tokens (M)": rq4["event_gated"]["completion_tokens"] / 1e6},
-    ]
+    # Per-incident token distribution across repair depth (k=0..3, Uncert)
+    tok_rows = []
+    for res in local_vllm["runs"][0]["results"]:
+        mk = res.get("min_pass_k")
+        stage = f"k={mk}" if mk is not None else "Uncert."
+        tok_rows.append({"Repair Depth": stage, "Tokens (k)": res["total_tokens"] / 1000.0})
+    order = ["k=0", "k=1", "k=2", "k=3", "Uncert."]
+    df_tok = pd.DataFrame(tok_rows)
 
-    fig, axes = plt.subplots(1, 2, figsize=(9.2, 3.2))
+    fig, axes = plt.subplots(1, 2, figsize=(9.4, 3.3))
+
     sns.lineplot(
         data=df_melt,
         x="Alpha",
@@ -171,25 +187,38 @@ def gen_fig3_token_pareto(report: dict) -> None:
         markersize=6.5,
         ax=axes[0],
     )
-    axes[0].axvline("0.01", color=PALETTE[3], linestyle="--", linewidth=1.2, label="$\\alpha=0.01$")
-    axes[0].set_title("(a) Conformal Significance Sweep on RouteLLM-232", fontsize=10)
+    axes[0].set_xscale("log")
+    axes[0].axvline(0.01, color=PALETTE[3], linestyle="--", linewidth=1.2, label="Operating $\\alpha=0.01$")
+    axes[0].set_title("(a) Conformal Significance Sweep (Log Scale)", fontsize=10)
     axes[0].set_xlabel("Target FDR $\\alpha$")
-    axes[0].tick_params(axis="x", rotation=25)
-    axes[0].set_ylim(0, 108)
-    axes[0].legend(frameon=True, fontsize=8, loc="lower left")
+    axes[0].set_ylim(-4, 108)
+    axes[0].legend(frameon=True, fontsize=7.8, loc="lower left")
 
-    sns.barplot(
-        data=pd.DataFrame(tok_rows),
-        x="Pipeline",
-        y="Tokens (M)",
-        hue="Phase",
-        palette=[PALETTE[0], PALETTE[1]],
+    sns.boxplot(
+        data=df_tok,
+        x="Repair Depth",
+        y="Tokens (k)",
+        order=order,
+        color=PALETTE[0],
+        width=0.52,
+        fliersize=0,
+        boxprops={"alpha": 0.30},
         ax=axes[1],
     )
-    axes[1].set_title("(b) Metered qwen3.8-27b Token Consumption", fontsize=10)
-    axes[1].set_xlabel("")
-    axes[1].set_ylabel("Tokens (Millions)")
-    axes[1].legend(frameon=True, fontsize=8, loc="upper right")
+    sns.stripplot(
+        data=df_tok,
+        x="Repair Depth",
+        y="Tokens (k)",
+        order=order,
+        color=PALETTE[0],
+        size=3.0,
+        alpha=0.60,
+        jitter=0.20,
+        ax=axes[1],
+    )
+    axes[1].set_title("(b) Token Cost Distribution by Repair Depth (n=176)", fontsize=10)
+    axes[1].set_xlabel("Batfish Certification Iteration")
+    axes[1].set_ylabel("Total Tokens (Thousands)")
 
     for ax in axes:
         sns.despine(ax=ax)
@@ -218,12 +247,12 @@ def gen_fig4_ablation(ablation: dict) -> None:
             ])
         if c == "first_principles":
             noise_rows.extend([
-                {"Noise": f"{int(nr * 100)}%", "Metric": "Accuracy (%)", "Value": acc},
-                {"Noise": f"{int(nr * 100)}%", "Metric": "Macro-F1 (%)", "Value": mf1},
-                {"Noise": f"{int(nr * 100)}%", "Metric": "Pass@3 (%)", "Value": p3},
+                {"Noise": nr * 100, "Metric": "Accuracy (%)", "Value": acc},
+                {"Noise": nr * 100, "Metric": "Macro-F1 (%)", "Value": mf1},
+                {"Noise": nr * 100, "Metric": "Pass@3 (%)", "Value": p3},
             ])
 
-    fig, axes = plt.subplots(1, 2, figsize=(9.2, 3.2))
+    fig, axes = plt.subplots(1, 2, figsize=(9.4, 3.3))
     sns.barplot(
         data=pd.DataFrame(cond_rows),
         x="Condition",
@@ -236,7 +265,7 @@ def gen_fig4_ablation(ablation: dict) -> None:
     axes[0].set_xlabel("")
     axes[0].set_ylabel("Percentage (%)")
     axes[0].set_ylim(0, 105)
-    axes[0].legend(frameon=True, fontsize=8, loc="upper right")
+    axes[0].legend(frameon=True, fontsize=7.8, loc="lower center", bbox_to_anchor=(0.5, 1.12), ncol=3)
 
     sns.lineplot(
         data=pd.DataFrame(noise_rows),
@@ -251,11 +280,12 @@ def gen_fig4_ablation(ablation: dict) -> None:
         markersize=7,
         ax=axes[1],
     )
-    axes[1].set_title("(b) Tool-Output Noise Robustness (First Principles)", fontsize=10)
-    axes[1].set_xlabel("Injected Tool Noise Rate")
+    axes[1].set_title("(b) Tool-Output Noise Robustness", fontsize=10)
+    axes[1].set_xlabel("Injected Tool Noise Rate (%)")
+    axes[1].set_xticks([0, 20, 40])
     axes[1].set_ylabel("Percentage (%)")
-    axes[1].set_ylim(45, 100)
-    axes[1].legend(frameon=True, fontsize=8, loc="lower left")
+    axes[1].set_ylim(45, 98)
+    axes[1].legend(frameon=True, fontsize=7.8, loc="lower left")
 
     for ax in axes:
         sns.despine(ax=ax)
@@ -269,17 +299,26 @@ def gen_fig5_batfish_tier(bt: dict) -> None:
     modes = bt["modes"]
     pareto_rows = []
     catch_rows = []
-    mode_map = [("L1", "L1 Only"), ("L2", "L2 (PyBatfish)"), ("L1+L2", "L1+L2 Cascade")]
-    for key, label in mode_map:
+    mode_map = [
+        ("L1", "L1 Only", (8, 4)),
+        ("L1+L2", "L1+L2 Cascade", (-85, -18)),
+        ("L2", "L2 (PyBatfish)", (-48, -24)),
+    ]
+    for key, label, offset in mode_map:
         d = modes[key]
-        pareto_rows.append({"Mode": label, "Mean Latency (ms)": d["latency_ms_mean"], "Accuracy (%)": d["accuracy"] * 100})
+        pareto_rows.append({
+            "Mode": label,
+            "Mean Latency (ms)": d["latency_ms_mean"],
+            "Accuracy (%)": d["accuracy"] * 100,
+            "Offset": offset,
+        })
         catch_rows.extend([
             {"Mode": label, "Category": "Overt Syntax", "Catch Rate (%)": d["overt_syntax_catch_rate"] * 100},
             {"Mode": label, "Category": "Subtle Semantic", "Catch Rate (%)": d["subtle_semantic_catch_rate"] * 100},
             {"Mode": label, "Category": "Loop-Inducing", "Catch Rate (%)": d["loop_inducing_catch_rate"] * 100},
         ])
 
-    fig, axes = plt.subplots(1, 2, figsize=(9.2, 3.2))
+    fig, axes = plt.subplots(1, 2, figsize=(9.4, 3.3))
     df_p = pd.DataFrame(pareto_rows)
     sns.scatterplot(
         data=df_p,
@@ -287,27 +326,44 @@ def gen_fig5_batfish_tier(bt: dict) -> None:
         y="Accuracy (%)",
         hue="Mode",
         style="Mode",
-        palette=[PALETTE[3], PALETTE[0], PALETTE[2]],
+        palette=[PALETTE[3], PALETTE[2], PALETTE[0]],
         s=130,
+        legend=False,
         ax=axes[0],
     )
+    # Draw Pareto step line between L1 and L1+L2
+    axes[0].plot(
+        [df_p.iloc[0]["Mean Latency (ms)"], df_p.iloc[1]["Mean Latency (ms)"]],
+        [df_p.iloc[0]["Accuracy (%)"], df_p.iloc[1]["Accuracy (%)"]],
+        linestyle="--",
+        color=PALETTE[7],
+        linewidth=1.1,
+    )
+    for _, row in df_p.iterrows():
+        ox, oy = row["Offset"]
+        axes[0].annotate(
+            f"{row['Mode']}\n({row['Mean Latency (ms)']:.0f} ms, {row['Accuracy (%)']:.1f}%)",
+            (row["Mean Latency (ms)"], row["Accuracy (%)"]),
+            xytext=(ox, oy),
+            textcoords="offset points",
+            fontsize=7.8,
+        )
     axes[0].set_title("(a) Verification Latency vs. Soundness", fontsize=10)
-    axes[0].set_ylim(82, 102)
-    axes[0].set_xlim(-40, 900)
-    axes[0].legend(frameon=True, fontsize=8, loc="lower right")
+    axes[0].set_ylim(82, 103)
+    axes[0].set_xlim(-40, 880)
 
     sns.barplot(
         data=pd.DataFrame(catch_rows),
         x="Category",
         y="Catch Rate (%)",
         hue="Mode",
-        palette=[PALETTE[3], PALETTE[0], PALETTE[2]],
+        palette=[PALETTE[3], PALETTE[2], PALETTE[0]],
         ax=axes[1],
     )
     axes[1].set_title("(b) Defect Catch Rate by Category (n=48)", fontsize=10)
     axes[1].set_xlabel("")
-    axes[1].set_ylim(0, 110)
-    axes[1].legend(frameon=True, fontsize=8, loc="lower right")
+    axes[1].set_ylim(0, 108)
+    axes[1].legend(frameon=True, fontsize=7.8, loc="lower center", bbox_to_anchor=(0.5, 1.12), ncol=3)
 
     for ax in axes:
         sns.despine(ax=ax)
@@ -317,51 +373,61 @@ def gen_fig5_batfish_tier(bt: dict) -> None:
 
 
 def gen_fig6_dataplane(dp: dict) -> None:
-    """Fig 6: Containerlab + FRRouting 8.4 data-plane safety & convergence latency."""
-    by_cat = dp["aggregate_statistics"]["by_category"]
-    cat_map = [
-        ("subprefix_hijack", "Subprefix"),
-        ("exact_prefix_hijack", "Exact-Prefix"),
-        ("route_leak", "Route Leak"),
-        ("as_path_poisoning", "AS-Path Pois."),
-        ("benign_traffic_engineering", "Benign TE"),
-    ]
-    rows_safe = []
-    for key, label in cat_map:
-        d = by_cat[key]
-        rows_safe.extend([
-            {"Class": label, "Metric": "Rogue Withdrawn (%)", "Rate (%)": d["withdrawn_pct"]},
-            {"Class": label, "Metric": "Sibling Preserved (%)", "Rate (%)": d["legitimate_sibling_preserved_pct"]},
-            {"Class": label, "Metric": "Customer Preserved (%)", "Rate (%)": d["customer_preserved_pct"]},
-        ])
+    """Fig 6: Per-class FIB withdrawal latency & overall latency distribution (n=145 converged)."""
+    short_cls = {
+        "subprefix_hijack": "Subprefix",
+        "exact_prefix_hijack": "Exact-Prefix",
+        "route_leak": "Route Leak",
+        "as_path_poisoning": "AS-Path Pois.",
+        "benign_traffic_engineering": "Benign TE",
+    }
+    order = ["Subprefix", "Exact-Prefix", "Route Leak", "AS-Path Pois.", "Benign TE"]
+    rows = []
+    latencies = []
+    for t in dp["incident_trials"]:
+        if t.get("rogue_route_withdrawn") and t.get("fib_withdrawal_latency_ms") is not None:
+            lat = t["fib_withdrawal_latency_ms"]
+            latencies.append(lat)
+            rows.append({"Class": short_cls[t["ground_truth_label"]], "Latency (ms)": lat})
 
-    latencies = [
-        t["fib_withdrawal_latency_ms"]
-        for t in dp["incident_trials"]
-        if t.get("rogue_route_withdrawn") and t.get("fib_withdrawal_latency_ms") is not None
-    ]
+    df_lat = pd.DataFrame(rows)
 
-    fig, axes = plt.subplots(1, 2, figsize=(9.4, 3.2))
-    sns.barplot(
-        data=pd.DataFrame(rows_safe),
+    fig, axes = plt.subplots(1, 2, figsize=(9.4, 3.3))
+
+    sns.boxplot(
+        data=df_lat,
         x="Class",
-        y="Rate (%)",
-        hue="Metric",
-        palette=[PALETTE[0], PALETTE[2], PALETTE[1]],
+        y="Latency (ms)",
+        order=order,
+        color=PALETTE[0],
+        width=0.50,
+        fliersize=0,
+        boxprops={"alpha": 0.28},
         ax=axes[0],
     )
-    axes[0].set_title("(a) Live FRR Data-Plane Safety (n=147)", fontsize=10)
+    sns.stripplot(
+        data=df_lat,
+        x="Class",
+        y="Latency (ms)",
+        order=order,
+        color=PALETTE[0],
+        size=3.2,
+        alpha=0.65,
+        jitter=0.20,
+        ax=axes[0],
+    )
+    axes[0].set_title("(a) Per-Class Kernel FIB Withdrawal Latency", fontsize=10)
     axes[0].set_xlabel("")
+    axes[0].set_ylabel("Convergence Latency (ms)")
     axes[0].tick_params(axis="x", rotation=18)
-    axes[0].set_ylim(0, 112)
-    axes[0].legend(frameon=True, fontsize=7.8, loc="lower right")
 
     sns.histplot(latencies, bins=18, kde=True, color=PALETTE[0], ax=axes[1])
     axes[1].axvline(np.mean(latencies), color=PALETTE[3], linestyle="--", linewidth=1.3, label=f"Mean ({np.mean(latencies):.1f} ms)")
-    axes[1].set_title("(b) Linux Kernel FIB Withdrawal Latency", fontsize=10)
+    axes[1].axvline(np.percentile(latencies, 95), color=PALETTE[2], linestyle=":", linewidth=1.3, label=f"p95 ({np.percentile(latencies, 95):.1f} ms)")
+    axes[1].set_title("(b) Aggregate Withdrawal Latency (145/147)", fontsize=10)
     axes[1].set_xlabel("Convergence Latency (ms)")
     axes[1].set_ylabel("Incident Count")
-    axes[1].legend(frameon=True, fontsize=8.5, loc="upper right")
+    axes[1].legend(frameon=True, fontsize=8.2, loc="upper right")
 
     for ax in axes:
         sns.despine(ax=ax)
@@ -371,7 +437,6 @@ def gen_fig6_dataplane(dp: dict) -> None:
 
 
 def main() -> None:
-    report = load_json("full_scale_evaluation_report.json")
     local_vllm = load_json("local_vllm_sweep_results.json")
     ablation = load_json("ablation_vllm_sweep_results.json")
     bt = load_json("batfish_tier_benchmark.json")
@@ -379,11 +444,11 @@ def main() -> None:
 
     gen_fig1_confusion(local_vllm)
     gen_fig2_repair_blast(local_vllm)
-    gen_fig3_token_pareto(report)
+    gen_fig3_token_pareto(local_vllm)
     gen_fig4_ablation(ablation)
     gen_fig5_batfish_tier(bt)
     gen_fig6_dataplane(dp)
-    print("Generated all 6 Agentic seaborn figures in", OUT_DIR)
+    print("Regenerated all 6 Agentic seaborn figures cleanly.")
 
 
 if __name__ == "__main__":

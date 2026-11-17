@@ -152,7 +152,7 @@ We evaluate RouteAegis-CNet across four streaming testbeds built from binary RIP
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.98\textwidth]{figures/fig2_multiepoch_drift.pdf}
-\caption{Three-epoch real RIPE RIS \texttt{rrc00} drift evaluation ($2024 \to 2025 \to 2026$, $\alpha=0.01$, $W=500$, $\gamma=0.05$). (a) Adaptive quantile tracking $\hat{q}_t$ across shifting benign regimes. (b) Empirical FDR per epoch.}
+\caption{Three-epoch real RIPE RIS \texttt{rrc00} drift evaluation ($2024 \to 2025 \to 2026$, $\alpha=0.01$, $W=500$, $\gamma=0.05$). (a) Threshold tracking against benign $p_{99}$. (b) Empirical FDR per epoch.}
 \label{fig:multiepoch_drift}
 \end{figure}
 
@@ -188,7 +188,7 @@ We fit the baseline on $700$ valley-free announcements and calibrate on $700$ up
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.98\textwidth]{figures/fig4_burst_quarantine.pdf}
-\caption{Sustained $500$-attack burst quarantine on 2026 RIPE RIS \texttt{rrc00} telemetry ($1{,}550$ steps). (a) Burst and post-burst probe recall. (b) Overall F1 versus empirical FDR.}
+\caption{Sustained $500$-attack burst quarantine on 2026 RIPE RIS \texttt{rrc00} telemetry ($1{,}550$ steps). (a) Burst and post-burst probe recall. (b) Overall F1 versus FDR trade-off.}
 \label{fig:burst_quarantine}
 \end{figure}
 
@@ -199,7 +199,7 @@ To test resistance against window poisoning, we stream $500$ pre-benign updates,
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.98\textwidth]{figures/fig5_rrc00_drift_burst_100k.pdf}
-\caption{Joint peer-regime drift plus $500$-burst ($2{,}050$ steps) and continuous 120k 2026 \texttt{rrc00} stream. (a) Overall F1, burst recall, and drift FPR. (b) Live alert rates across $115{,}161$ post-warmup updates.}
+\caption{Joint peer-regime drift plus $500$-burst ($2{,}050$ steps) and continuous 120k 2026 \texttt{rrc00} stream. (a) Drift FPR versus overall F1 trade-off. (b) Live alert rates across $115{,}161$ post-warmup updates.}
 \label{fig:rrc00_combined_100k}
 \end{figure}
 
@@ -233,7 +233,7 @@ Isolation Forest~\cite{liu2008isolation} & 0.0010 & 0.0160 & 0.0000 & 0.1111 & 0
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.98\textwidth]{figures/fig6_multiyear_mrt_caida.pdf}
-\caption{Multi-year evaluation ($2021$--$2026$, $51{,}000$ updates). (a) Annual F1 trajectory across epochs. (b) Five-year aggregate Recall, F1, and FDR.}
+\caption{Multi-year evaluation ($2021$--$2026$, $51{,}000$ updates). (a) Annual F1 trajectory across epochs. (b) Five-year aggregate recall versus FDR trade-off.}
 \label{fig:multiyear_mrt_caida}
 \end{figure}
 
