@@ -2,21 +2,39 @@
 
 Computes normalized non-conformity scores ``S_t in [0.0, 1.0]`` from pure
 unlabeled routing telemetry and CAIDA AS relationships (never reading
-ground-truth benchmark labels or RPKI ROAs):
+ground-truth benchmark labels or RPKI ROAs). The composite score is the
+**root-mean-square (RMS) over the unit-bounded components**::
+
+    S_t = sqrt( (d_shift^2 + v_origin^2 + v_valley^2 + v_loop^2) / m_active )
+
+where ``m_active`` is the number of enabled components (4 by default; the
+ablation toggles ``use_embedding`` / ``use_origin`` / ``use_valley`` /
+``use_loop`` disable individual components and re-normalize the RMS by the
+remaining active count, so the composite stays scale-invariant in ``[0, 1]``
+under any ablation). Disabling **all** components raises ``ValueError``.
+
+Component definitions:
 
 1. **(a) Behavioral Embedding Shift & Origin/Supernet Consistency**:
-   Compares ``e_t(P) = embed_update(update)`` against the unlabeled prefix
-   (or longest-matching supernet) historical centroid ``e_hat(P)`` learned via
-   ``fit_baseline(clean_updates)``, plus origin-set consistency across exact
-   prefixes and LPM supernets (catching MOAS hijacks and unauthorized subprefix
-   hijacks without peering into RPKI ROAs or labels).
+   ``d_shift`` is the **exact chordal distance on the unit sphere** between
+   ``e_t = embed_update(update)`` and the unlabeled prefix (or
+   longest-matching supernet) historical centroid ``e_hat``: for unit-norm
+   vectors ``||e - mu||_2 in [0, 2]`` (chord length on ``S^{d-1}``), so
+   ``d_shift = min(1.0, ||e - mu||_2 / 2)`` maps the chordal range onto
+   ``[0, 1]`` with **zero magic scaling** — the ``1/2`` is the exact
+   normalization constant (diameter of the unit sphere is 2), and the
+   ``min(1.0, ...)`` clamp exists solely for floating-point safety.
+   ``v_origin`` marks origin-set inconsistency across exact prefixes and
+   LPM supernets (catches MOAS hijacks and unauthorized subprefix hijacks
+   without peeking at RPKI ROAs or labels).
 2. **(b) CAIDA Gao-Rexford Valley Violations**:
-   Evaluates strict 0-valley propagation via ``validate_valley_free(as_path,
-   caida)`` (catching ``route_leak`` incidents where ``as_path[-1]`` remains
-   the legitimate origin).
+   ``v_valley = 1`` iff ``validate_valley_free(as_path, caida)`` reports a
+   valley under the strict 0-valley Gao-Rexford invariant (catches
+   ``route_leak`` incidents where ``as_path[-1]`` remains the legitimate
+   origin).
 3. **(c) Non-Contiguous AS-Path Loops & Bogon Hops**:
-   Detects topological loops (``has_non_contiguous_loop``, ignoring benign
-   contiguous AS-path prepending) and reserved/bogon ASNs.
+   ``v_loop = 1`` iff the path contains a non-contiguous topological loop
+   (benign contiguous prepending ignored) or a reserved/bogon ASN.
 """
 
 from __future__ import annotations
@@ -142,11 +160,24 @@ class NonConformityScorer:
         metric: MetricName = "euclidean",
         *,
         flag_private_asns: bool = False,
+        use_embedding: bool = True,
+        use_origin: bool = True,
+        use_valley: bool = True,
+        use_loop: bool = True,
     ) -> None:
         if metric not in ("euclidean", "cosine"):
             raise ValueError(
                 f"Unsupported metric {metric!r}; expected 'euclidean' or 'cosine'"
             )
+        if not (use_embedding or use_origin or use_valley or use_loop):
+            raise ValueError(
+                "At least one non-conformity component must be enabled; "
+                "received all ablation toggles as False"
+            )
+        self.use_embedding = bool(use_embedding)
+        self.use_origin = bool(use_origin)
+        self.use_valley = bool(use_valley)
+        self.use_loop = bool(use_loop)
         self.caida = (
             caida
             if caida is not None
@@ -370,15 +401,21 @@ class NonConformityScorer:
         ):
             v_loop = 1.0
 
-        score = float(
-            0.5
-            * math.sqrt(
-                d_shift * d_shift
-                + v_origin * v_origin
-                + v_valley * v_valley
-                + v_loop * v_loop
+        # Exact scale-invariant RMS over the active (enabled) components:
+        # ``m_active`` is the count of enabled unit-bounded [0, 1] terms, so
+        # the composite stays in [0, 1] under any ablation with zero magic
+        # scaling constants.
+        active = [
+            v
+            for enabled, v in (
+                (self.use_embedding, d_shift),
+                (self.use_origin, v_origin),
+                (self.use_valley, v_valley),
+                (self.use_loop, v_loop),
             )
-        )
+            if enabled
+        ]
+        score = float(math.sqrt(sum(v * v for v in active) / len(active)))
         return ScoreBreakdown(
             d_shift=float(d_shift),
             v_origin=float(v_origin),

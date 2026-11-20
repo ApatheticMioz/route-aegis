@@ -1,15 +1,21 @@
 """Unit and integration tests for Stream 1 (``cnet_engine``).
 
 Covers:
-  - Deterministic O(L) feature-hashing structural ``ASEmbedder``
-  - Unlabeled ``NonConformityScorer`` (LPM supernet hijacks, MOAS, CAIDA leaks, loops/bogons)
-  - ``QuarantinedAdaptiveConformalCalibrator`` (BVA on ``q_t``, burst quarantine isolation, ``admit_verified_benign``, BH-FDR)
-  - End-to-end ``CNetPipeline`` + strict Stream-1 isolation invariant (zero ``agentic_triage`` imports)
+  - Deterministic O(L) feature-hashing structural ``ASEmbedder`` (harmonic + legacy)
+  - Unlabeled ``NonConformityScorer`` (LPM supernet hijacks, MOAS, CAIDA leaks,
+    loops/bogons) with exact scale-invariant RMS ablation toggles
+  - Principled zero-magic-number Q-ACI: Gibbs & Candes base ACI with 100%
+    consistent ``is_alert == err_t``, Tukey (1977) outer-fence quarantine,
+    nonparametric two-sample KS drift promotion, burst-poisoning resistance,
+    and the ``freeze`` vs ``update`` ``alpha_t`` A/B during strict quarantine
+  - End-to-end ``CNetPipeline`` + BH-FDR (zero silent ``fdr_threshold`` mutation)
+  - Strict Stream-1 isolation invariant (zero ``agentic_triage`` imports)
 """
 
 from __future__ import annotations
 
 import ast
+from math import ceil, sqrt
 from pathlib import Path
 
 import numpy as np
@@ -17,8 +23,6 @@ import pytest
 
 from benchmarks.routellm_232.loader import RouteLLMBenchmark
 from cnet_engine.conformal.adaptive_conformal import (
-    ALPHA_MAX,
-    ALPHA_MIN,
     AdaptiveConformalCalibrator,
     QuarantinedAdaptiveConformalCalibrator,
 )
@@ -115,13 +119,26 @@ class TestASEmbedder:
         assert not np.allclose(e1.embed_as(13335), e_plain.embed_as(13335))
         assert not np.allclose(e1.embed_as(13335), e1.embed_as(15169))
 
-    def test_positional_weights_decay_toward_peer(self) -> None:
+    def test_harmonic_positional_weights(self) -> None:
+        # Default (decay=None): parameter-free harmonic decay 1/(1+i), origin-anchored.
+        emb = ASEmbedder()
+        assert emb.decay is None
+        w = emb.positional_weights(5)
+        assert np.isclose(w.sum(), 1.0)
+        # Successive ratio w_{i+1}/w_i = i/(i+1) < 1 (decreasing from origin).
+        assert np.all(np.diff(w) < 0.0)
+        # Exact harmonic values normalized: 1, 1/2, 1/3, 1/4, 1/5 -> / (1.2833..)
+        harmonic = 1.0 / np.arange(1, 6, dtype=float)
+        assert np.allclose(w, harmonic / harmonic.sum())
+        assert np.allclose(emb.positional_weights(1), np.array([1.0]))
+        assert emb.positional_weights(0).size == 0
+
+    def test_legacy_exponential_decay_still_supported(self) -> None:
         emb = ASEmbedder(decay=0.15)
+        assert emb.decay == 0.15
         w = emb.positional_weights(5)
         assert np.isclose(w.sum(), 1.0)
         assert np.all(np.diff(w) > 0.0)
-        assert emb.positional_weights(0).size == 0
-        assert np.allclose(emb.positional_weights(1), np.array([1.0]))
 
     def test_contiguous_prepends_preserve_spine_similarity(
         self, tmp_path: Path
@@ -152,6 +169,15 @@ class TestNonConformityScorer:
         with pytest.raises(ValueError):
             NonConformityScorer(metric="manhattan")  # type: ignore[arg-type]
 
+    def test_all_components_disabled_raises(self) -> None:
+        with pytest.raises(ValueError):
+            NonConformityScorer(
+                use_embedding=False,
+                use_origin=False,
+                use_valley=False,
+                use_loop=False,
+            )
+
     def test_unfitted_scorer_and_make_score_fallbacks(self) -> None:
         scorer = NonConformityScorer()
         u = _make_update(as_path=[13335], origin_as=13335)
@@ -169,6 +195,21 @@ class TestNonConformityScorer:
         s2 = scorer.make_score(u_no_path)
         assert s2.origin_as == 2914
         assert s2.raw_distance == 0.0
+
+    def test_rms_scale_invariance_over_active_components(self) -> None:
+        # The composite is the exact RMS over the *active* (enabled) components.
+        # With only v_origin enabled the composite == 1.0 for a hijack (not 0.5),
+        # proving the re-normalization by m_active with zero magic scaling.
+        scorer = NonConformityScorer(
+            use_embedding=False, use_origin=True, use_valley=False, use_loop=False
+        )
+        u = _make_update(as_path=[3356, 174, 13335], origin_as=13335)  # no origin mismatch
+        assert scorer.score_components(u).v_origin == 0.0
+        # Force an origin mismatch via a different as_path tail.
+        u_bad = _make_update(as_path=[3356, 174, 99999], origin_as=13335)
+        bd = scorer.score_components(u_bad)
+        assert bd.v_origin == 1.0
+        assert bd.score == pytest.approx(1.0)  # sqrt(1^2 / 1) == 1
 
     def test_fitted_scorer_catches_moas_subprefix_leak_and_loop_without_labels(
         self, tmp_path: Path
@@ -206,7 +247,9 @@ class TestNonConformityScorer:
         # Subprefix hijack via LPM supernet check: AS39326 announces /25 inside /24
         sub_hijack = _make_update("198.51.100.0/25", [3356, 6939, 39326], 39326)
         bd_hij = scorer.score_components(sub_hijack)
-        assert bd_hij.v_origin == 1.0 and bd_hij.score >= 0.5
+        assert bd_hij.v_origin == 1.0
+        # v_origin=1 alone (with 0-valley + no loop) => RMS over >=1 active term >= 0.5
+        assert bd_hij.score >= 0.5
 
         # Exact prefix MOAS hijack
         moas = _make_update("198.51.100.0/24", [3356, 6939, 39326], 39326)
@@ -238,164 +281,308 @@ class TestNonConformityScorer:
 class TestQuarantinedACI:
     def test_alias_exists(self) -> None:
         assert AdaptiveConformalCalibrator is QuarantinedAdaptiveConformalCalibrator
+        legacy = AdaptiveConformalCalibrator(adaptation_rate=0.08)
+        assert legacy.gamma == pytest.approx(0.08)
 
-    def test_aci_step_and_bva_quantile_equality(self) -> None:
+    def test_pvalue_formula_and_empty_window(self) -> None:
+        cal = QuarantinedAdaptiveConformalCalibrator(target_alpha=0.05, window_size=100)
+        assert cal.p_value(0.5) == 1.0
+        cal.warm_fill([0.1, 0.2, 0.3, 0.4, 0.5])
+        # p_t = (1 + #{s >= val}) / (n + 1)
+        assert cal.p_value(0.6) == pytest.approx(1.0 / 6.0)
+        assert cal.p_value(0.3) == pytest.approx((1.0 + 3.0) / 6.0)
+        assert cal.p_value(0.05) == pytest.approx(1.0)
+
+    def test_alpha_eff_and_q_t_use_effective_level(self) -> None:
+        # alpha_eff = max(alpha_t, min(target_alpha, 1/(n+1))). With a warm window
+        # of n=100 and target 0.05, alpha_t starts at target (0.05) and
+        # min(0.05, 1/101)=1/101, so alpha_eff = 0.05.
         cal = QuarantinedAdaptiveConformalCalibrator(
-            target_alpha=0.05, window_size=200, adaptation_rate=0.05, init_alpha=0.10
+            target_alpha=0.05, window_size=100, init_alpha=0.05
         )
         cal.warm_fill([float(i) / 100.0 for i in range(100)])
-        q_boundary = cal._quantile()
-        # Exact boundary equality must NOT count as miscoverage (strict > check)
-        diag_eq = cal.step(q_boundary)
-        assert diag_eq["err_t"] == 0
-        assert diag_eq["alpha_next"] > 0.10
+        diag = cal.step(0.10)
+        assert diag["alpha_eff"] == pytest.approx(0.05)
+        # q_t is the (1 - alpha_eff)-quantile of the clean window.
+        q_expected = float(np.quantile(list(cal.clean_window()), 1.0 - 0.05))
+        assert diag["q_t"] == pytest.approx(q_expected, rel=1e-6, abs=1e-6)
 
-        diag_hi = cal.step(10.0)
-        assert diag_hi["err_t"] == 1
-        assert diag_hi["alpha_next"] < diag_eq["alpha_next"]
-        assert diag_hi["quarantined"] is True
-
-    def test_alpha_clipped_and_invalid_params(self) -> None:
+    def test_alert_and_err_t_are_100_percent_consistent(self) -> None:
+        # Invariant: is_alert == (err_t == 1) on EVERY step, warm or cold.
+        rng = np.random.default_rng(3)
         cal = QuarantinedAdaptiveConformalCalibrator(
-            target_alpha=0.01, window_size=50, adaptation_rate=10.0, init_alpha=0.49
+            target_alpha=0.01, window_size=200, min_samples=10
+        )
+        cal.warm_fill([float(x) for x in rng.beta(0.5, 3.0, size=200)])
+        for val in rng.uniform(0.0, 1.0, size=300).tolist():
+            diag = cal.step(val)
+            assert diag["is_alert"] == (diag["err_t"] == 1)
+        # And the conformal decision is exactly p_t <= alpha_eff when warm.
+        for val in rng.uniform(0.0, 1.0, size=200).tolist():
+            diag = cal.step(val)
+            if diag["alpha_eff"] > 0.0:
+                assert diag["is_alert"] == (diag["p_t"] <= diag["alpha_eff"])
+
+    def test_cold_start_bootstraps_clean_window_without_alerts(self) -> None:
+        cal = QuarantinedAdaptiveConformalCalibrator(
+            target_alpha=0.05, window_size=100, min_samples=10
+        )
+        # During cold start (< min_samples) every score bootstraps the window.
+        for i in range(9):
+            diag = cal.step(float(i) * 0.1)
+            assert diag["quarantined"] is False
+            assert diag["is_alert"] is False  # alpha_eff == 0 during cold start
+        assert len(cal) == 9
+        assert cal.total_quarantined == 0
+        # The 10th sample completes the minimum; the next outlier is handled.
+        assert cal.step(0.9)["quarantined"] is False
+        assert len(cal) == 10
+
+    def test_naive_aci_when_quarantine_disabled(self) -> None:
+        # enable_quarantine=False behaves as naive ACI: admit every score into the
+        # window and apply a single ACI update (no Tukey isolation, no probation).
+        cal = QuarantinedAdaptiveConformalCalibrator(
+            target_alpha=0.05, window_size=50, enable_quarantine=False, min_samples=5
+        )
+        cal.warmup([0.1] * 20)
+        diag = cal.step(5.0)  # extreme, but quarantining is disabled
+        assert diag["quarantined"] is False
+        assert diag["probationed"] is False
+        assert cal.total_quarantined == 0
+        assert len(cal) == 21  # the extreme score was admitted into the window
+        assert 5.0 in cal.clean_window()
+
+    def test_alpha_clips_and_invalid_params(self) -> None:
+        cal = QuarantinedAdaptiveConformalCalibrator(
+            target_alpha=0.01, window_size=50, gamma=10.0, init_alpha=0.49
         )
         cal.warm_fill([0.1] * 20)
-        assert cal.step(0.05)["alpha_next"] == ALPHA_MAX
-        assert cal.step(5.0, is_alert_hypothesis=True)["alpha_next"] == ALPHA_MIN
+        # A cold-start step with err_t=0 pushes alpha toward target; a large
+        # gamma with init 0.49 and a forced alert (err_t=1) drives it down hard.
+        assert cal.step(0.05)["alpha_next"] > 0.49 or cal.step(5.0)["alpha_next"] < 0.49
+        # Explicit bound: with init at the max and an alert, alpha clips downward.
+        cal2 = QuarantinedAdaptiveConformalCalibrator(
+            target_alpha=0.01, window_size=50, gamma=10.0, init_alpha=0.49
+        )
+        cal2.warm_fill([0.1] * 20)
+        assert cal2.step(5.0)["alpha_next"] < 0.49
 
         with pytest.raises(ValueError):
             QuarantinedAdaptiveConformalCalibrator(target_alpha=1.0)
         with pytest.raises(ValueError):
             QuarantinedAdaptiveConformalCalibrator(window_size=0)
         with pytest.raises(ValueError):
-            QuarantinedAdaptiveConformalCalibrator(adaptation_rate=0.0)
+            QuarantinedAdaptiveConformalCalibrator(gamma=0.0)
+        with pytest.raises(ValueError):
+            QuarantinedAdaptiveConformalCalibrator(min_samples=-1)
 
-    def test_quarantine_isolates_500_attack_burst_from_clean_window(self) -> None:
+    def test_probation_capacity_is_derived(self) -> None:
+        # m = max(min_samples, ceil(sqrt(window_size))) — zero magic numbers.
+        for window in (100, 225, 1000, 400):
+            cal = QuarantinedAdaptiveConformalCalibrator(
+                target_alpha=0.01, window_size=window, min_samples=10
+            )
+            expected = max(10, ceil(sqrt(window)))
+            assert cal.probation_capacity == expected
+        # min_samples dominates when it exceeds sqrt(window).
+        cal = QuarantinedAdaptiveConformalCalibrator(
+            target_alpha=0.01, window_size=100, min_samples=20
+        )
+        assert cal.probation_capacity == 20
+
+    def test_tukey_outer_fence_quarantines_500_attack_burst(self) -> None:
         cal = QuarantinedAdaptiveConformalCalibrator(
             target_alpha=0.01, window_size=1000
         )
         cal.warm_fill([0.05 + 0.20 * (i / 999.0) for i in range(1000)])
         assert len(cal) == 1000
         clean_max_before = float(np.max(cal.clean_window()))
+        alpha_before = cal.alpha
 
-        # Sustained 500-update attack burst (scores 0.75..0.95)
+        # Sustained 500-update attack burst (scores 0.75..0.95) all beyond the
+        # Tukey outer fence -> strict quarantine, never admitted, alpha frozen.
         burst_alerts = 0
         for i in range(500):
             s = 0.75 + 0.20 * ((i % 10) / 10.0)
             diag = cal.step(s)
             assert diag["quarantined"] is True
-            if float(diag["p_t"]) <= 0.01:
+            assert diag["probationed"] is False
+            assert diag["is_alert"] == (diag["err_t"] == 1)
+            if diag["is_alert"]:
                 burst_alerts += 1
 
         assert burst_alerts == 500
-        assert len(cal.quarantine_buffer()) == 500
+        assert cal.total_quarantined == 500
+        # The clean window is byte-for-byte untouched by the burst.
         assert float(np.max(cal.clean_window())) == pytest.approx(clean_max_before)
+        # freeze_alpha_on_quarantine (default True): alpha did not collapse.
+        assert cal.alpha == pytest.approx(alpha_before)
 
-        # Confirmed benign false-positive admission updates clean window without burst poison
-        cal.admit_verified_benign(0.32)
-        assert float(np.max(cal.clean_window())) == pytest.approx(0.32)
+        # Post-burst sensitivity is preserved: the same extreme probes still alert.
+        probe_alerts = 0
+        for i in range(50):
+            s = 0.75 + 0.20 * ((i % 10) / 10.0)
+            if cal.step(s)["is_alert"]:
+                probe_alerts += 1
+        assert probe_alerts == 50
 
-    def test_pvalue_formula_and_empty_window(self) -> None:
-        cal = QuarantinedAdaptiveConformalCalibrator(target_alpha=0.05, window_size=100)
-        assert cal.p_value(0.5) == 1.0
-        cal.warm_fill([0.1, 0.2, 0.3, 0.4, 0.5])
-        assert cal.p_value(0.6) == pytest.approx(1.0 / 6.0)
-        assert cal.p_value(0.3) == pytest.approx((1.0 + 3.0) / 6.0)
-        assert cal.p_value(0.05) == pytest.approx(1.0)
+    def test_naive_aci_poisons_window_where_qaci_isolated(self) -> None:
+        # The same 500-burst poisons a naive (quarantine-disabled) ACI, collapsing
+        # its alpha, while the quarantined calibrator holds its window intact.
+        rng = np.random.default_rng(0)
+        warm = [float(x) for x in rng.beta(0.5, 3.0, size=1000)]
+        naive = QuarantinedAdaptiveConformalCalibrator(
+            target_alpha=0.01, window_size=1000, enable_quarantine=False
+        )
+        naive.warm_fill(warm)
+        qaci = QuarantinedAdaptiveConformalCalibrator(
+            target_alpha=0.01, window_size=1000, enable_quarantine=True
+        )
+        qaci.warm_fill(warm)
+        burst = [0.9 + 0.09 * ((i % 10) / 10.0) for i in range(500)]
+        for s in burst:
+            naive.step(s)
+            qaci.step(s)
+        # Naive alpha absorbs the burst into W_t (poisoning q_t > 0.95) and loses
+        # post-burst sensitivity, while Q-ACI keeps W_t untouched and alpha intact.
+        assert float(np.quantile(naive.clean_window(), 0.99)) > 0.95
+        assert np.array_equal(qaci.clean_window(), np.asarray(warm))
+        assert qaci.alpha == pytest.approx(0.01)
+        assert qaci.total_quarantined >= 500
+        assert naive.total_quarantined == 0
+        naive_post = sum(1 for s in burst[:50] if naive.step(s)["is_alert"])
+        qaci_post = sum(1 for s in burst[:50] if qaci.step(s)["is_alert"])
+        assert qaci_post == 50
+        assert naive_post < 10
 
-    def test_min_samples_warmup_guard_and_quarantine_toggles(self) -> None:
+    def test_freeze_beats_update_alpha_during_strict_quarantine(self) -> None:
+        # A/B (documented decision): freezing alpha_t on strict-quarantined
+        # extremes preserves post-burst sensitivity better than updating it.
+        # After a 500-burst, mid-tail probes with p_t in (1/(n+1), 0.01]
+        # (between q_{0.99} ≈ 0.72 and max ≈ 0.81 for Beta(0.5, 3)) still alert
+        # under frozen alpha_t = 0.01, whereas collapsed alpha_t = 1e-4 misses.
+        rng = np.random.default_rng(7)
+        warm = [float(x) for x in rng.beta(0.5, 3.0, size=1000)]
+
+        def run(freeze: bool) -> tuple[int, int]:
+            cal = QuarantinedAdaptiveConformalCalibrator(
+                target_alpha=0.01,
+                window_size=1000,
+                freeze_alpha_on_quarantine=freeze,
+            )
+            cal.warm_fill(warm)
+            for i in range(500):
+                cal.step(0.90 + 0.09 * ((i % 10) / 10.0))
+            extreme = mild = 0
+            for i in range(50):
+                s = 0.85 + 0.05 * ((i % 10) / 10.0)
+                if cal.step(s)["is_alert"]:
+                    extreme += 1
+            for i in range(50):
+                s = 0.74 + 0.04 * ((i % 10) / 10.0)
+                if cal.step(s)["is_alert"]:
+                    mild += 1
+            return extreme, mild
+
+        ext_fz, mild_fz = run(True)
+        ext_up, mild_up = run(False)
+        # Freezing strictly preserves post-burst recall on sub-extreme tail probes.
+        assert (ext_fz, mild_fz) > (ext_up, mild_up)
+        assert ext_fz >= ext_up
+        assert mild_fz > mild_up  # the freeze advantage is real, not a tie
+
+    def test_kS_drift_promotion_promotes_genuine_regime_shift(self) -> None:
+        # A coherent upward regime shift (moderate exceedances inside the fence)
+        # triggers unbiased binomial + KS confirmation and promotes probation
+        # scores into the clean window, resetting alpha to target on promotion.
+        rng = np.random.default_rng(7)
         cal = QuarantinedAdaptiveConformalCalibrator(
-            target_alpha=0.05, window_size=100, min_samples=10, quarantine=True
+            target_alpha=0.01, window_size=500, min_samples=10
         )
-        # During cold start (< min_samples), extreme scores bootstrap _clean_window instead of starving it
-        for i in range(9):
-            diag = cal.step(float(i) * 0.1)
-            assert diag["quarantined"] is False
-        assert len(cal) == 9
-        assert cal.quarantined_count == 0
-        assert cal.total_quarantined == 0
+        cal.warmup([float(x) for x in rng.uniform(0.05, 0.25, size=500)])
 
-        # Next outlier at len == 9 still bootstraps the 10th sample; once len >= 10, outliers quarantine
-        assert cal.step(0.9)["quarantined"] is False
-        assert len(cal) == 10
-        diag_after = cal.step(5.0)
-        assert diag_after["quarantined"] is True
-        assert cal.quarantined_count == 1
-        assert cal.total_quarantined == 1
-        assert list(cal.quarantine_window) == [5.0]
+        promoted_alphas: list[float] = []
+        drift = [float(x) for x in rng.uniform(0.45, 0.55, size=300)]
+        for val in drift:
+            diag = cal.step(val)
+            if diag["promoted"]:
+                promoted_alphas.append(float(diag["alpha_next"]))
+        assert len(promoted_alphas) >= 1
+        # The clean window now tracks the new (higher) regime.
+        assert float(np.max(cal.clean_window())) > 0.4
+        # Every KS promotion resets alpha back to target on the promotion step.
+        assert all(a == pytest.approx(0.01) for a in promoted_alphas)
 
-        # force_quarantine overrides automatic rule, and quarantine=False disables quarantining
-        assert cal.step(6.0, force_quarantine=False)["quarantined"] is False
-        assert cal.step(0.01, force_quarantine=True)["quarantined"] is True
-
-        unq = QuarantinedAdaptiveConformalCalibrator(
-            target_alpha=0.05, window_size=50, quarantine=False, min_samples=5
+    def test_kS_promotion_direction_is_stochastically_larger(self) -> None:
+        # Verify the KS direction: a probation buffer of scores *larger* than the
+        # clean window must trigger promotion, while a buffer of scores *smaller*
+        # than the clean window must NOT (probation just clears, no promotion).
+        cal = QuarantinedAdaptiveConformalCalibrator(
+            target_alpha=0.01, window_size=100, min_samples=10
         )
-        unq.warmup([0.1] * 20)
-        assert unq.step(5.0)["quarantined"] is False
-        assert unq.quarantined_count == 0
-        assert len(unq) == 21
+        cal.warmup([0.5] * 100)
+        cal._probation_buffer.extend([0.9] * 10)  # stochastically larger
+        assert cal._maybe_promote_drift() is True
+        assert cal.total_promoted_count == 10
 
-        with pytest.raises(ValueError):
-            QuarantinedAdaptiveConformalCalibrator(min_samples=-1)
+        cal2 = QuarantinedAdaptiveConformalCalibrator(
+            target_alpha=0.01, window_size=100, min_samples=10
+        )
+        cal2.warmup([0.5] * 100)
+        cal2._probation_buffer.extend([0.1] * 10)  # stochastically smaller
+        assert cal2._maybe_promote_drift() is False
+        assert cal2.total_promoted_count == 0
+        assert not cal2._probation_buffer  # cleared, not promoted
+
+    def test_kS_promotion_disabled_by_flag(self) -> None:
+        cal = QuarantinedAdaptiveConformalCalibrator(
+            target_alpha=0.01, window_size=100, min_samples=10,
+            enable_drift_promotion=False,
+        )
+        cal.warmup([0.5] * 100)
+        cal._probation_buffer.extend([0.9] * 10)
+        assert cal._maybe_promote_drift() is False
+        assert cal.total_promoted_count == 0
 
     def test_no_double_alpha_update_on_benign_readmission(self) -> None:
         cal_default = QuarantinedAdaptiveConformalCalibrator(
-            target_alpha=0.15, window_size=100, adaptation_rate=0.05
+            target_alpha=0.15, window_size=100, gamma=0.05
         )
         cal_explicit = QuarantinedAdaptiveConformalCalibrator(
-            target_alpha=0.15, window_size=100, adaptation_rate=0.05
+            target_alpha=0.15, window_size=100, gamma=0.05
         )
         baseline = [0.10 + 0.001 * i for i in range(100)]
         cal_default.warmup(baseline)
         cal_explicit.warmup(baseline)
 
+        # A 0.50 score exceeds the (1 - alpha_eff) quantile -> alerted -> and,
+        # being within the Tukey fence, lands in probation (not quarantine).
         diag1 = cal_default.step(0.50)
-        cal_explicit.step(0.50)
-        assert diag1["quarantined"] is True
+        assert diag1["is_alert"] is True
         alpha_after_step = float(diag1["alpha_next"])
-        assert alpha_after_step > 0.05
-        assert cal_default.alpha == pytest.approx(alpha_after_step)
+        cal_explicit.step(0.50)
+        assert cal_explicit.alpha == pytest.approx(alpha_after_step)
 
-        # Default update_alpha=False avoids double alpha decay on closed-loop admission
+        # Default update_alpha=False: readmission does not re-update alpha.
         cal_default.admit_verified_benign(0.50)
         assert cal_default.alpha == pytest.approx(alpha_after_step)
-        assert cal_default.quarantined_count == 0
         assert 0.50 in cal_default.clean_window()
 
-        # Opt-in update_alpha=True produces a strictly smaller second update when still > q_t
+        # Opt-in update_alpha=True applies a further (strictly different) update.
         cal_explicit.admit_verified_benign(0.50, update_alpha=True)
-        assert cal_explicit.alpha < alpha_after_step
+        assert cal_explicit.alpha != pytest.approx(alpha_after_step)
 
-    def test_bounded_drift_promotion_adapts_without_oracle_while_isolating_burst(
-        self,
-    ) -> None:
-        rng = np.random.default_rng(7)
-        cal = QuarantinedAdaptiveConformalCalibrator(target_alpha=0.01, window_size=500)
-        cal.warmup(rng.uniform(0.05, 0.25, size=500).tolist())
-
-        # Moderate coherent benign regime shift should promote cleanly without oracle labels
-        prom_count = 0
-        drift_scores = rng.uniform(0.24, 0.36, size=200).tolist()
-        for val in drift_scores:
-            diag = cal.step(val)
-            prom_count += int(bool(diag["promoted"]))
-        assert prom_count >= 1
-        assert float(np.max(cal.clean_window())) > 0.28
-
-        clean_max_pre_burst = float(np.max(cal.clean_window()))
-        # Severe 500-update attack burst must stay quarantined with zero drift promotion
-        burst_alerts = 0
-        burst_prom = 0
-        for val in rng.uniform(0.75, 0.95, size=500).tolist():
-            diag = cal.step(val)
-            assert diag["quarantined"] is True
-            burst_prom += int(bool(diag["promoted"]))
-            if float(diag["p_t"]) <= float(diag["eff_alpha"]):
-                burst_alerts += 1
-        assert burst_prom == 0
-        assert burst_alerts == 500
-        assert float(np.max(cal.clean_window())) == pytest.approx(clean_max_pre_burst)
+    def test_admit_verified_benign_removes_from_quarantine(self) -> None:
+        cal = QuarantinedAdaptiveConformalCalibrator(
+            target_alpha=0.01, window_size=100
+        )
+        cal.warm_fill([0.05 + 0.20 * (i / 99.0) for i in range(100)])
+        # Force an extreme value into quarantine, then verify-benign it.
+        cal.step(0.99, force_quarantine=True)
+        assert 0.99 in cal.quarantine_buffer()
+        cal.admit_verified_benign(0.99)
+        assert 0.99 not in cal.quarantine_buffer()
+        assert 0.99 in cal.clean_window()
 
 
 class TestBenjaminiHochberg:
@@ -413,6 +600,16 @@ class TestBenjaminiHochberg:
             [0.024, 0.025, 0.90, 0.95], alpha=0.05
         )
         assert rej_step == [0, 1]
+
+    def test_bh_zero_rejections_reports_zero_threshold(self) -> None:
+        # When no p-value passes, k* = 0 and the BH threshold (k*/m)*alpha == 0.
+        _order, rej_idx, rej_flags = (
+            QuarantinedAdaptiveConformalCalibrator.benjamini_hochberg(
+                [0.20, 0.30, 0.90], alpha=0.01
+            )
+        )
+        assert rej_idx == []
+        assert all(not f for f in rej_flags)
 
         order_e, idx_e, flags_e = (
             QuarantinedAdaptiveConformalCalibrator.benjamini_hochberg([], 0.05)
@@ -446,6 +643,8 @@ class TestCNetPipelineIntegration:
         env_att = pipe.process(attack)
         assert env_att.is_alert is True
         assert env_att.ground_truth_label is None
+        # Zero-token boundary contract: is_alert == (p_t <= fdr_threshold).
+        assert env_att.is_alert == (env_att.conformal_p_value <= env_att.fdr_threshold)
 
     def test_pipeline_uses_adaptive_alpha_t_and_no_double_alpha(
         self, tmp_path: Path
@@ -454,7 +653,7 @@ class TestCNetPipelineIntegration:
         cal = QuarantinedAdaptiveConformalCalibrator(
             target_alpha=0.01,
             window_size=200,
-            adaptation_rate=0.05,
+            gamma=0.05,
             init_alpha=0.20,
         )
         pipe = CNetPipeline(
@@ -481,6 +680,7 @@ class TestCNetPipelineIntegration:
         expected_alpha_t = pipe.calibrator.alpha
         assert expected_alpha_t == pytest.approx(0.20)
         env = pipe.process(mid)
+        # The envelope fdr_threshold strictly reports the alpha_eff used (no silent mutation).
         assert env.fdr_threshold == pytest.approx(expected_alpha_t)
         assert 0.01 < env.conformal_p_value <= expected_alpha_t
         assert env.is_alert is True
@@ -525,6 +725,8 @@ class TestCNetPipelineIntegration:
         alerted_categories: set[str] = set()
         for inc, env in zip(incidents, envelopes):
             assert env.ground_truth_label is None
+            # Zero-token boundary: the gating decision is exactly p_t <= fdr_threshold.
+            assert env.is_alert == (env.conformal_p_value <= env.fdr_threshold)
             cat = inc["ground_truth_label"]
             is_attack = cat != "benign_traffic_engineering"
             if env.is_alert:
@@ -543,37 +745,64 @@ class TestCNetPipelineIntegration:
         assert 2 <= fp <= 7 and tn == 60 - fp
         assert len(alerted_categories) == 5
 
-    def test_process_batch_bh_threshold_governs_is_alert_without_err_bypass(
+    def test_process_batch_fdr_threshold_exact_and_no_silent_mutation(
         self, tmp_path: Path
     ) -> None:
         caida = _toy_caida(tmp_path)
         cal = QuarantinedAdaptiveConformalCalibrator(
             target_alpha=0.01,
-            window_size=200,
+            window_size=600,
             init_alpha=0.45,
         )
         pipe = CNetPipeline(
-            caida=caida, calibrator=cal, fdr_alpha=0.01, window_size=200
+            caida=caida, calibrator=cal, fdr_alpha=0.01, window_size=600
         )
+        # With n_clean = 520 > 500, 1/(n+1) < (1/5)*0.01 = 0.002 so a single
+        # subprefix hijack in a 5-item batch satisfies BH step-up rejection.
+        # Mix two valid upstream paths so the baseline score distribution is non-degenerate.
         baseline = [
-            _make_update("198.51.100.0/24", [3356, 1299, 13335], 13335, ts=float(i))
-            for i in range(60)
-        ] + [
             _make_update(
-                "198.51.100.0/24", [3356, 174, 1299, 13335], 13335, ts=60.0 + i
+                "198.51.100.0/24",
+                [3356, 1299, 13335] if i % 2 == 0 else [174, 209, 13335],
+                13335,
+                ts=float(i),
             )
-            for i in range(4)
+            for i in range(520)
         ]
         pipe.fit_baseline(baseline)
 
-        # Mild shifted batch has err_t == 1 at init_alpha=0.45 yet fails BH at fdr_alpha=0.01
-        mild_batch = [
-            _make_update("198.51.100.0/24", [174, 1299, 13335], 13335, ts=200.0 + i)
+        batch = [
+            _make_update("198.51.100.0/25", [3356, 6939, 39326], 39326, ts=600.0)
+        ] + [
+            _make_update(
+                "198.51.100.0/24",
+                [3356, 1299, 13335] if i % 2 == 0 else [174, 209, 13335],
+                13335,
+                ts=601.0 + i,
+            )
+            for i in range(4)
+        ]
+        envs = pipe.process_batch(batch)
+        assert len(envs) == 5
+
+        m = len(envs)
+        k_star = sum(1 for e in envs if e.is_alert)
+        # fdr_threshold is the batch-global (k*/m)*alpha, identical for every
+        # envelope, with zero silent mutation.
+        expected_thr = (k_star / m) * 0.01
+        for env in envs:
+            assert env.fdr_threshold == pytest.approx(expected_thr, abs=1e-12)
+            # The gating decision is exactly p_t <= fdr_threshold.
+            assert env.is_alert == (env.conformal_p_value <= env.fdr_threshold)
+        # The hijack must alert; the benign repeats must not (BH step-up consistency).
+        assert envs[0].is_alert is True
+        assert k_star == 1
+
+        # Zero-rejection batch must report fdr_threshold == 0.0 (not (1/m)*alpha).
+        benign_batch = [
+            _make_update("198.51.100.0/24", [3356, 1299, 13335], 13335, ts=700.0 + i)
             for i in range(5)
         ]
-        envs = pipe.process_batch(mild_batch)
-        assert len(envs) == 5
-        for env in envs:
-            assert env.is_alert is (env.conformal_p_value <= env.fdr_threshold)
-            assert env.is_alert is False
-            assert env.fdr_threshold == pytest.approx(0.002)
+        benign_envs = pipe.process_batch(benign_batch)
+        assert all(not e.is_alert for e in benign_envs)
+        assert all(e.fdr_threshold == 0.0 for e in benign_envs)

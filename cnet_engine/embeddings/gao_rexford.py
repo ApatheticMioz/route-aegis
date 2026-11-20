@@ -61,6 +61,31 @@ _FALLBACK_TIER1_ASNS: frozenset[int] = frozenset(
 )
 
 
+def _tier_from_relationship_counts(
+    providers: int,
+    customers: int,
+    peers: int,
+) -> str:
+    """CAIDA topological tier definition (Luckie et al., IMC 2013).
+
+    Exact zero-magic-number rule:
+
+    - ``customers == 0``            -> ``stub``    (buy-only / edge AS, *always*)
+    - ``providers == 0`` (and customers > 0) -> ``tier1``
+    - ``providers > 0``  (and customers > 0) -> ``transit``
+
+    In the CAIDA topology an AS with zero customers is *always* a stub, even
+    when CAIDA missed its upstream provider (``providers == 0`` with
+    ``peers > 0``). No arbitrary degree cutoffs (no ``asn < 20_000``-style
+    rules, no peer/customer fan-in thresholds).
+    """
+    if customers == 0:
+        return "stub"
+    if providers == 0:
+        return "tier1"
+    return "transit"
+
+
 @dataclass(frozen=True)
 class ValleyFreeReport:
     """Structured result of CAIDA-backed Gao-Rexford valley-free validation."""
@@ -153,7 +178,13 @@ def validate_valley_free(
 def tier_map_from_metadata(
     source: Mapping[int | str, Mapping[str, Any]] | CAIDARelationships,
 ) -> dict[int, str]:
-    """Build an ``{asn: tier}`` map purely from AS metadata or CAIDA topology."""
+    """Build an ``{asn: tier}`` map purely from AS metadata or CAIDA topology.
+
+    For metadata rows without an explicit ``tier`` / ``info_type`` label, the
+    CAIDA topological definition (Luckie et al., IMC 2013) is applied to the
+    relationship counts: zero customers -> ``stub`` (always), zero providers
+    with customers -> ``tier1``, providers with customers -> ``transit``.
+    """
     if isinstance(source, CAIDARelationships):
         return {asn: source.tier_of(asn) for asn in source.all_asns}
 
@@ -167,12 +198,7 @@ def tier_map_from_metadata(
         providers = int(meta.get("provider_count", 0))
         customers = int(meta.get("customer_count", 0))
         peers = int(meta.get("peer_count", 0))
-        if providers == 0 and (peers >= 3 or customers >= 50):
-            tiers[asn] = "tier1"
-        elif customers > 0 or raw_tier in {"nsp", "transit"}:
-            tiers[asn] = "transit"
-        else:
-            tiers[asn] = "stub"
+        tiers[asn] = _tier_from_relationship_counts(providers, customers, peers)
     return tiers
 
 
@@ -182,15 +208,19 @@ def infer_tier(
     caida: CAIDARelationships | None = None,
     tier_map: Mapping[int, str] | None = None,
 ) -> str:
-    """Infer AS hierarchy tier (``tier1``, ``transit``, ``stub``) without ground-truth leaks."""
+    """Infer AS hierarchy tier without ground-truth leaks.
+
+    Resolution order: explicit ``tier_map`` -> CAIDA topological classification
+    (``tier_of``) -> known historic Tier-1 clique -> ``stub``. The last
+    default is the principled fallback for ASNs with no relationship evidence
+    (no arbitrary ``asn < 20_000`` cutoff).
+    """
     if tier_map is not None and asn in tier_map:
         return tier_map[asn]
     if caida is not None and asn in caida.all_asns:
         return caida.tier_of(asn)
     if asn in _FALLBACK_TIER1_ASNS:
         return "tier1"
-    if 0 < asn < 20_000:
-        return "transit"
     return "stub"
 
 

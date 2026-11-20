@@ -2,17 +2,23 @@
 
 Evaluates RouteAegis's **Quarantined Adaptive Conformal Inference (Q-ACI)**
 against five streaming / static baselines:
-  1. ``quarantined_aci`` — Q-ACI with alert isolation & verified benign admission
+  1. ``quarantined_aci`` — Q-ACI: ACI + Tukey outer-fence quarantine + KS drift
+     promotion, with verified-benign closed-loop admission
   2. ``naive_aci`` — Unquarantined Gibbs & Candes ACI (vulnerable to burst poisoning)
   3. ``static_conformal`` — Frozen ``(1 - alpha)`` baseline split-conformal quantile
   4. ``gaussian_4sigma`` — Parametric Gaussian ``mu + 4 * sigma`` baseline threshold
   5. ``isolation_forest`` — ``sklearn.ensemble.IsolationForest`` fitted on warmup
   6. ``lof`` — ``sklearn.neighbors.LocalOutlierFactor(novelty=True)`` fitted on warmup
 
+The Q-ACI isolates extreme (beyond-Tukey-outer-fence) alerted scores from the
+null window (burst-poisoning resistance) and adapts to genuine covariate drift
+via a nonparametric two-sample KS promotion of the moderate (inner-fence)
+exceedances, without any oracle labels.
+
 Includes the deterministic 3-epoch real RIPE RIS ``rrc00`` MRT drift benchmark
-(``EpochSpec``, ``default_epochs``, ``run_drift_evaluation``, ``simulate_multiepoch_drift``)
-paired with contemporaneous CAIDA ``as-rel2`` graphs and CAIDA-grounded attack
-injections.
+(``EpochSpec``, ``default_epochs``, ``run_drift_evaluation``,
+``simulate_multiepoch_drift``) paired with contemporaneous CAIDA ``as-rel2``
+graphs and CAIDA-grounded attack injections.
 """
 
 from __future__ import annotations
@@ -55,9 +61,13 @@ SIX_METHODS: tuple[str, ...] = (
 
 
 def _qaci_alert(diag: dict[str, float | int | bool]) -> bool:
-    """Return True when Q-ACI satisfies ``p_t <= eff_alpha``."""
-    eff_alpha = float(diag.get("eff_alpha", diag["alpha_t"]))
-    return bool(float(diag["p_t"]) <= eff_alpha)
+    """Return True when Q-ACI satisfies ``p_t <= alpha_eff``."""
+    if "is_alert" in diag:
+        return bool(diag["is_alert"])
+    eff_alpha = float(
+        diag.get("alpha_eff", diag.get("eff_alpha", diag["alpha_t"]))
+    )
+    return bool(eff_alpha > 0.0 and float(diag["p_t"]) <= eff_alpha)
 
 
 def _record_outcome(counts: list[int], is_att: bool, alerted: bool) -> None:
@@ -359,12 +369,12 @@ def run_drift_evaluation(
     cal_open = QuarantinedAdaptiveConformalCalibrator(
         target_alpha=target_fdr,
         window_size=window_size,
-        adaptation_rate=adaptation_rate,
+        gamma=adaptation_rate,
     )
     cal_closed = QuarantinedAdaptiveConformalCalibrator(
         target_alpha=target_fdr,
         window_size=window_size,
-        adaptation_rate=adaptation_rate,
+        gamma=adaptation_rate,
     )
     warm_slice = cal_scores[-min(window_size, len(cal_scores)) :]
     cal_open.warmup(warm_slice)
@@ -1445,7 +1455,7 @@ def run_combined_drift_burst_experiment(
       - ``gaussian_4sigma``, ``static_conformal``, ``isolation_forest``, ``lof``
         fail under the real peer-regime shift;
       - ``naive_aci`` tracks the shift but collapses during the 500-attack burst;
-      - feedback-free ``quarantined_aci`` adapts via Bounded Drift Promotion without oracle
+      - feedback-free ``quarantined_aci`` adapts via KS drift promotion without oracle
         labels and preserves burst/probe recall;
       - ``closed_loop_quarantined_aci`` adds observable structural zero-violation admission.
     """

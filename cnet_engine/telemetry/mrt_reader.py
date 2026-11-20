@@ -90,24 +90,25 @@ class CAIDARelationships:
         self._num_edges = num_edges
         all_asns = set(providers) | set(customers) | set(peers)
         self._all_asns: frozenset[int] = frozenset(all_asns)
+        # CAIDA topological tier definition (Luckie et al., IMC 2013),
+        # exact zero-magic-number partition:
+        #   stub:   customers == 0                          (ALWAYS)
+        #   tier1:  customers > 0 and providers == 0
+        #   transit: providers > 0 and customers > 0
+        # (an AS whose provider was missed by CAIDA but has customers is a
+        #  Tier-1, not a stub; an isolated zero-degree AS is a stub)
         self._tier1_asns: tuple[int, ...] = tuple(
             sorted(
                 asn
                 for asn in all_asns
-                if not providers.get(asn)
-                and (
-                    len(peers.get(asn, _EMPTY_SET)) >= 3
-                    or len(customers.get(asn, _EMPTY_SET)) >= 50
-                )
+                if customers.get(asn) and not providers.get(asn)
             )
         )
         self._transit_asns: tuple[int, ...] = tuple(
-            sorted(asn for asn in all_asns if providers.get(asn) and customers.get(asn))
+            sorted(asn for asn in all_asns if customers.get(asn) and providers.get(asn))
         )
         self._stub_asns: tuple[int, ...] = tuple(
-            sorted(
-                asn for asn in all_asns if providers.get(asn) and not customers.get(asn)
-            )
+            sorted(asn for asn in all_asns if not customers.get(asn))
         )
 
     @classmethod
@@ -167,17 +168,17 @@ class CAIDARelationships:
 
     @property
     def tier1_asns(self) -> tuple[int, ...]:
-        """Provider-free core ASNs with peering or broad customer fanout."""
+        """Customer-bearing, provider-free ASNs — topological Tier-1 (settlement-free core)."""
         return self._tier1_asns
 
     @property
     def transit_asns(self) -> tuple[int, ...]:
-        """ASNs with both upstream providers and downstream customers."""
+        """ASNs with both upstream providers and downstream customers (transit sellers)."""
         return self._transit_asns
 
     @property
     def stub_asns(self) -> tuple[int, ...]:
-        """Edge/stub ASNs that buy transit and have no downstream customers."""
+        """Edge/stub ASes with zero downstream customers (ALWAYS, even if a provider was missed)."""
         return self._stub_asns
 
     def edge_direction(self, sender_as: int, receiver_as: int) -> EdgeDirection:
@@ -210,15 +211,19 @@ class CAIDARelationships:
         return len(provs | custs | prs)
 
     def tier_of(self, asn: int) -> ASTier:
-        """Classify *asn* into ``tier1``, ``transit``, or ``stub`` from CAIDA topology."""
-        provs = self._providers.get(asn, _EMPTY_SET)
+        """Classify *asn* into ``tier1``, ``transit``, or ``stub`` from CAIDA topology.
+
+        Exact zero-magic-number rule (Luckie et al., IMC 2013):
+        ``customers == 0`` -> ``stub`` (always, even when CAIDA missed the
+        provider); ``providers == 0`` with customers -> ``tier1``;
+        ``providers > 0`` with customers -> ``transit``.
+        """
         custs = self._customers.get(asn, _EMPTY_SET)
-        prs = self._peers.get(asn, _EMPTY_SET)
-        if not provs and (len(prs) >= 3 or len(custs) >= 50):
+        if not custs:
+            return "stub"
+        if not self._providers.get(asn, _EMPTY_SET):
             return "tier1"
-        if custs:
-            return "transit"
-        return "stub"
+        return "transit"
 
     def sample_valley_free_path(
         self,

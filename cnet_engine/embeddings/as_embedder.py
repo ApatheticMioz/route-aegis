@@ -1,13 +1,37 @@
-"""Deterministic O(L) feature-hashing structural AS-path embedder.
+"""Deterministic SplitMix64 Rademacher feature-hashing AS-path embedder.
 
-Maps ASNs and AS_PATH sequences into unit-norm ``dim``-dimensional vectors
-encoding:
-1. Per-ASN identity via deterministic SplitMix64 feature hashing (cached per
-   ASN for >50k updates/sec line-rate throughput).
-2. CAIDA structural topology attributes (tier, log-degree bucket, provider,
-   customer, and peer fanout buckets) when ``CAIDARelationships`` is provided.
-3. Origin-anchored positional weighting along the prepend-collapsed spine plus
-   CAIDA edge-direction transition hashes (``c2p``, ``p2p``, ``p2c``, ``unknown``).
+Honest description of the representation (no learned / "semantic" claims):
+
+- Each ASN and each CAIDA edge is mapped to a **unit-norm Rademacher vector**
+  in R^d by a deterministic SplitMix64 stream (Steele et al., OOPSLA 2014) —
+  the standard unparameterized feature-hashing construction. There are no
+  learned weights, no neural networks, and no semantic model; distinct keys
+  behave as independent unit vectors with cosine ~ N(0, 1/d) in expectation.
+- **Per-ASN representation** is the **equal-energy unit-sphere combination**
+  of the identity hash ``u_id`` and (when CAIDA/tier info is present) the
+  structural-profile hash ``u_struct``::
+
+      e(asn) = (u_id + u_struct) / ||u_id + u_struct||_2      (CAIDA present)
+      e(asn) = u_id                                          (no CAIDA info)
+
+  Both summands are unit vectors, so the sum has energy in [0, 2] and the
+  normalization makes the result exactly unit-norm at **equal energy**
+  (zero free-mixing hyperparameter).
+- **Positional weighting** along the prepend-collapsed spine uses the
+  **parameter-free harmonic decay** ``w_i = 1 / (1 + i)`` where ``i`` is the
+  hop distance from the origin AS (origin weight 1, first transit 1/2, second
+  1/3, ...), normalized so the weights sum to one. The harmonic series is the
+  canonical zero-decay-constant positional prior (it is the unique decay
+  family whose successive ratios ``w_{i+1}/w_i = i/(i+1) -> 1`` require no
+  tuning parameter).
+- **Directed CAIDA edge subspace** (when edges exist and CAIDA is attached):
+  the path vector is the equal-energy unit-normalized sum of the unit-normalized
+  spine-weighted path vector ``u_path`` and the unit-normalized sum of
+  edge-direction hashes ``u_edge``::
+
+      e(path) = (u_path + u_edge) / ||u_path + u_edge||_2
+
+  (falls back to ``u_path`` alone when no directed edges are known).
 """
 
 from __future__ import annotations
@@ -25,8 +49,6 @@ from cnet_engine.telemetry.mrt_reader import (
 )
 from core.schema import BGPUpdate
 
-_EDGE_FEATURE_WEIGHT = 0.20
-_STRUCT_SUBSPACE_WEIGHT = 0.25
 _MASK64 = 0xFFFFFFFFFFFFFFFF
 _DIR_CODES: dict[str, int] = {"c2p": 1, "p2p": 2, "p2c": 3, "unknown": 0}
 _TIER_CODES: dict[str, int] = {"stub": 1, "transit": 2, "tier1": 3}
@@ -41,7 +63,12 @@ def _splitmix64(x: int) -> int:
 
 
 def _hashed_dense_vector(seed: int, dim: int) -> np.ndarray:
-    """Deterministic unit-variance Rademacher projection in O(dim) arithmetic."""
+    """Deterministic unit-norm Rademacher feature-hashing vector in O(dim).
+
+    Each of the ``dim`` coordinates is an independent +/-1 bit drawn from the
+    SplitMix64 stream seeded by ``seed``, then the whole vector is divided by
+    ``sqrt(dim)`` so the result lies exactly on the unit sphere S^{d-1}.
+    """
     out = np.empty(dim, dtype=np.float64)
     state = seed & _MASK64
     idx = 0
@@ -56,22 +83,45 @@ def _hashed_dense_vector(seed: int, dim: int) -> np.ndarray:
     return out
 
 
+def _unit_or_zero(vec: np.ndarray) -> np.ndarray:
+    """Normalize *vec* to unit norm; return zero vector when it is degenerate."""
+    norm = float(np.linalg.norm(vec))
+    if norm > 0.0:
+        vec = vec / norm
+    return vec
+
+
+def _equal_energy_unit(sum_vec: np.ndarray) -> np.ndarray:
+    """Unit-normalize the equal-energy sum of unit-norm component vectors."""
+    return _unit_or_zero(sum_vec)
+
+
 class ASEmbedder:
-    """Deterministic O(L) line-rate structural AS and AS-path embedder."""
+    """Deterministic O(L) SplitMix64 Rademacher feature-hashing AS-path embedder.
+
+    All vectors are unit-norm; all combination rules are parameter-free
+    (harmonic positional decay ``1/(1+i)`` and equal-energy unit-sphere
+    sums). Constructor keeps backward-compatible defaults
+    (``dim=128``, ``caida``, ``tier_map``); a legacy ``decay`` kwarg is
+    accepted for signature compatibility and defaults to ``None`` (harmonic
+    mode) — any non-None finite value is used as an exponential-decay
+    override only if explicitly requested by the caller.
+    """
 
     def __init__(
         self,
         dim: int = 128,
-        decay: float = 0.15,
+        decay: float | None = None,
         caida: CAIDARelationships | None = None,
         tier_map: Mapping[int, str] | None = None,
     ) -> None:
         if dim <= 0:
             raise ValueError("Embedding dimension `dim` must be positive.")
-        if decay < 0.0:
-            raise ValueError("Positional decay must be non-negative.")
+        if decay is not None and decay < 0.0:
+            raise ValueError("Optional positional decay override must be non-negative.")
         self.dim = int(dim)
-        self.decay = float(decay)
+        # None => parameter-free harmonic decay (default, zero hyperparameters).
+        self.decay: float | None = None if decay is None else float(decay)
         self.caida = caida
         self.tier_map = dict(tier_map) if tier_map is not None else None
         self._as_cache: dict[int, np.ndarray] = {}
@@ -81,6 +131,7 @@ class ASEmbedder:
         self._weights_cache: dict[int, np.ndarray] = {}
 
     def _structural_features(self, asn: int) -> np.ndarray:
+        """Unit-norm hash of (tier, degree-bucket, provider-bucket, customer-bucket)."""
         tier = infer_tier(asn, caida=self.caida, tier_map=self.tier_map)
         tier_code = _TIER_CODES.get(tier, 1)
         if self.caida is not None and asn in self.caida.all_asns:
@@ -107,7 +158,13 @@ class ASEmbedder:
         return cached
 
     def embed_as(self, asn: int) -> np.ndarray:
-        """Return the unit-norm structural + identity embedding for *asn*."""
+        """Equal-energy unit-sphere combination of identity + structural hashes.
+
+        ``u_id`` and ``u_struct`` are each unit-norm SplitMix64 Rademacher
+        vectors; when CAIDA/tier information is available the result is
+        ``(u_id + u_struct) / ||u_id + u_struct||_2`` (equal energy),
+        otherwise the bare unit-norm identity hash ``u_id``.
+        """
         key = int(asn)
         cached = self._as_cache.get(key)
         if cached is not None:
@@ -115,12 +172,13 @@ class ASEmbedder:
 
         id_vec = _hashed_dense_vector((key + 1) * 0x9E3779B97F4A7C15, self.dim)
         struct_vec = self._structural_features(key)
-        vec = (
-            1.0 - _STRUCT_SUBSPACE_WEIGHT
-        ) * id_vec + _STRUCT_SUBSPACE_WEIGHT * struct_vec
-        norm = float(np.linalg.norm(vec))
-        if norm > 0.0:
-            vec /= norm
+        has_structural_info = (
+            self.caida is not None and key in self.caida.all_asns
+        ) or self.tier_map is not None
+        if has_structural_info:
+            vec = _equal_energy_unit(id_vec + struct_vec)
+        else:
+            vec = id_vec
         self._as_cache[key] = vec
         return vec
 
@@ -142,20 +200,38 @@ class ASEmbedder:
         return vec
 
     def positional_weights(self, length: int) -> np.ndarray:
-        """Return normalized origin-anchored exponentially decaying weights for length ``L``."""
+        """Origin-anchored positional weights for a spine of *length* hops.
+
+        Default (``self.decay is None``): **parameter-free harmonic decay**
+        ``w_i = 1/(1+i)`` with ``i`` = hop distance from the origin AS,
+        normalized to sum to one (origin gets the largest share). If a finite
+        non-negative ``decay`` was explicitly supplied, the legacy exponential
+        ``exp(-decay * i)`` is used instead (backward compatibility only).
+        """
         if length <= 0:
             return np.empty(0, dtype=np.float64)
         cached = self._weights_cache.get(length)
         if cached is not None:
             return cached
-        dists = np.arange(length - 1, -1, -1, dtype=np.float64)
-        w = np.exp(-self.decay * dists)
+        if self.decay is None:
+            dists = np.arange(1, length + 1, dtype=np.float64)  # 1/(1+i), i=0..L-1
+            w = 1.0 / dists
+        else:
+            dists = np.arange(length - 1, -1, -1, dtype=np.float64)
+            w = np.exp(-self.decay * dists)
         w /= float(w.sum())
         self._weights_cache[length] = w
         return w
 
     def embed_path(self, as_path: Sequence[int]) -> np.ndarray:
-        """Encode *as_path* into a unit-norm ``(dim,)`` behavioral embedding in O(L)."""
+        """Encode *as_path* into a unit-norm ``(dim,)`` behavioral embedding in O(L).
+
+        The prepend-collapsed spine is combined with origin-anchored harmonic
+        weights into a unit-normalized path vector ``u_path``. When CAIDA is
+        attached and the path has directed edges, the unit-normalized sum of
+        edge-direction hashes ``u_edge`` is combined at **equal energy**:
+        ``e = (u_path + u_edge) / ||u_path + u_edge||_2``.
+        """
         collapsed = collapse_consecutive_prepends(as_path)
         if not collapsed:
             return self._empty_vec.copy()
@@ -164,25 +240,22 @@ class ASEmbedder:
         accum = np.zeros(self.dim, dtype=np.float64)
         for asn, w in zip(collapsed, weights):
             accum += float(w) * self.embed_as(asn)
+        u_path = _unit_or_zero(accum)
 
         n_edges = len(collapsed) - 1
-        if n_edges > 0:
+        if n_edges > 0 and self.caida is not None:
             edge_accum = np.zeros(self.dim, dtype=np.float64)
             for idx in range(n_edges, 0, -1):
                 sender = collapsed[idx]
                 receiver = collapsed[idx - 1]
-                dir_str = (
-                    self.caida.edge_direction(sender, receiver)
-                    if self.caida is not None
-                    else "unknown"
+                dir_str = self.caida.edge_direction(sender, receiver)
+                edge_accum += self._edge_vector(
+                    sender, receiver, _DIR_CODES[dir_str]
                 )
-                edge_accum += self._edge_vector(sender, receiver, _DIR_CODES[dir_str])
-            accum += (_EDGE_FEATURE_WEIGHT / n_edges) * edge_accum
-
-        norm = float(np.linalg.norm(accum))
-        if norm > 0.0:
-            accum /= norm
-        return accum
+            u_edge = _unit_or_zero(edge_accum)
+            if float(np.linalg.norm(u_edge)) > 0.0:
+                return _equal_energy_unit(u_path + u_edge)
+        return u_path
 
     def embed_update(self, update: BGPUpdate) -> np.ndarray:
         """Encode a :class:`~core.schema.BGPUpdate` into its behavioral vector."""

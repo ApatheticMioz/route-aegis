@@ -117,14 +117,15 @@ class CNetPipeline:
         alpha_t_step: float,
         is_alert: bool,
     ) -> AlertEnvelope:
-        """Build an ``AlertEnvelope`` whose ``fdr_threshold`` governs ``is_alert``."""
-        eff_thr = float(alpha_t_step)
-        fdr_threshold = round(eff_thr, 6)
-        if (is_alert and fdr_threshold < float(p_val)) or (
-            not is_alert and fdr_threshold >= float(p_val)
-        ):
-            fdr_threshold = eff_thr
+        """Build an ``AlertEnvelope`` whose ``fdr_threshold`` governs ``is_alert``.
 
+        ``fdr_threshold`` **strictly reports the actual threshold that produced
+        ``is_alert``** — ``alpha_eff`` in single-update mode or the
+        ``(k*/m) * alpha`` Benjamini-Hochberg threshold in batch mode — with
+        zero silent mutation.  ``is_alert`` is therefore exactly
+        ``conformal_p_value <= fdr_threshold``.
+        """
+        fdr_threshold = float(alpha_t_step)
         return AlertEnvelope(
             incident_id=incident_id,
             timestamp=update.timestamp,
@@ -203,7 +204,7 @@ class CNetPipeline:
         )
         m = len(p_values)
         k_star = len(reject_indices)
-        bh_threshold = float((max(1, k_star) / m) * bh_alpha)
+        bh_threshold = float((k_star / m) * bh_alpha)
 
         envelopes: list[AlertEnvelope] = []
         for idx, (upd, s_t, p_t, bh_flag) in enumerate(
