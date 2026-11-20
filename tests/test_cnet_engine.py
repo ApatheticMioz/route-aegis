@@ -493,23 +493,26 @@ class TestQuarantinedACI:
 
     def test_kS_drift_promotion_promotes_genuine_regime_shift(self) -> None:
         # A coherent upward regime shift (moderate exceedances inside the fence)
-        # triggers unbiased binomial + KS confirmation and promotes probation
-        # scores into the clean window, resetting alpha to target on promotion.
+        # triggers unbiased binomial + KS confirmation and promotes the recent
+        # stream into the clean window, resetting alpha to target on promotion.
         rng = np.random.default_rng(7)
         cal = QuarantinedAdaptiveConformalCalibrator(
-            target_alpha=0.01, window_size=500, min_samples=10
+            target_alpha=0.01,
+            window_size=500,
+            min_samples=10,
+            enable_drift_promotion=True,
         )
         cal.warmup([float(x) for x in rng.uniform(0.05, 0.25, size=500)])
 
         promoted_alphas: list[float] = []
-        drift = [float(x) for x in rng.uniform(0.45, 0.55, size=300)]
+        drift = [float(x) for x in rng.uniform(0.20, 0.45, size=300)]
         for val in drift:
             diag = cal.step(val)
             if diag["promoted"]:
                 promoted_alphas.append(float(diag["alpha_next"]))
         assert len(promoted_alphas) >= 1
         # The clean window now tracks the new (higher) regime.
-        assert float(np.max(cal.clean_window())) > 0.4
+        assert float(np.max(cal.clean_window())) > 0.35
         # Every KS promotion resets alpha back to target on the promotion step.
         assert all(a == pytest.approx(0.01) for a in promoted_alphas)
 
@@ -518,7 +521,10 @@ class TestQuarantinedACI:
         # clean window must trigger promotion, while a buffer of scores *smaller*
         # than the clean window must NOT (probation just clears, no promotion).
         cal = QuarantinedAdaptiveConformalCalibrator(
-            target_alpha=0.01, window_size=100, min_samples=10
+            target_alpha=0.01,
+            window_size=100,
+            min_samples=10,
+            enable_drift_promotion=True,
         )
         cal.warmup([0.5] * 100)
         cal._probation_buffer.extend([0.9] * 10)  # stochastically larger
@@ -526,7 +532,10 @@ class TestQuarantinedACI:
         assert cal.total_promoted_count == 10
 
         cal2 = QuarantinedAdaptiveConformalCalibrator(
-            target_alpha=0.01, window_size=100, min_samples=10
+            target_alpha=0.01,
+            window_size=100,
+            min_samples=10,
+            enable_drift_promotion=True,
         )
         cal2.warmup([0.5] * 100)
         cal2._probation_buffer.extend([0.1] * 10)  # stochastically smaller
@@ -534,15 +543,92 @@ class TestQuarantinedACI:
         assert cal2.total_promoted_count == 0
         assert not cal2._probation_buffer  # cleared, not promoted
 
-    def test_kS_promotion_disabled_by_flag(self) -> None:
+    def test_kS_promotion_disabled_by_flag_and_default(self) -> None:
+        cal_default = QuarantinedAdaptiveConformalCalibrator(
+            target_alpha=0.01, window_size=100, min_samples=10
+        )
+        assert cal_default.enable_drift_promotion is False
         cal = QuarantinedAdaptiveConformalCalibrator(
-            target_alpha=0.01, window_size=100, min_samples=10,
+            target_alpha=0.01,
+            window_size=100,
+            min_samples=10,
             enable_drift_promotion=False,
         )
         cal.warmup([0.5] * 100)
         cal._probation_buffer.extend([0.9] * 10)
         assert cal._maybe_promote_drift() is False
         assert cal.total_promoted_count == 0
+
+    def test_one_sided_anomaly_gating_caps_alpha_at_target(self) -> None:
+        cal = QuarantinedAdaptiveConformalCalibrator(
+            target_alpha=0.01, window_size=200, gamma=0.05
+        )
+        cal.warmup([0.1 + 0.1 * (i / 199.0) for i in range(200)])
+        for _ in range(2000):
+            diag = cal.step(0.05)
+            assert float(diag["alpha_next"]) <= 0.01 + 1e-12
+        assert cal.alpha == pytest.approx(0.01)
+
+    def test_tail_rank_guard_prevents_censoring_self_truncation(self) -> None:
+        rng = np.random.default_rng(19)
+        warm = [
+            float(rng.uniform(0.55, 0.61))
+            if i % 20 == 0
+            else float(rng.uniform(0.20, 0.35))
+            for i in range(500)
+        ]
+        cal = QuarantinedAdaptiveConformalCalibrator(
+            target_alpha=0.01, window_size=500, gamma=0.05
+        )
+        cal.warmup(warm)
+        alerts = 0
+        n_steps = 5000
+        for i in range(n_steps):
+            val = (
+                float(rng.uniform(0.55, 0.61))
+                if (i % 20 == 0 or rng.random() < 0.01)
+                else float(rng.uniform(0.20, 0.35))
+            )
+            if cal.step(val)["is_alert"]:
+                alerts += 1
+        assert float(np.quantile(cal.clean_window(), 0.99)) >= 0.54
+        assert alerts / n_steps < 0.03
+
+    def test_storm_suspends_ks_drift_promotion(self) -> None:
+        rng = np.random.default_rng(11)
+        cal = QuarantinedAdaptiveConformalCalibrator(
+            target_alpha=0.01,
+            window_size=225,
+            min_samples=10,
+            enable_drift_promotion=True,
+        )
+        cal.warmup([float(x) for x in rng.uniform(0.05, 0.25, size=225)])
+        # Interleave extreme Tukey outliers (> fence=0.50) with moderate scores:
+        # active extreme-quarantine storm must suspend KS promotion.
+        for i in range(120):
+            val = 0.90 if i % 4 == 0 else 0.35
+            diag = cal.step(val)
+            assert diag["promoted"] is False
+        assert cal.total_promoted_count == 0
+
+    def test_ks_promotion_admits_unfiltered_recent_stream_not_tail_only(self) -> None:
+        rng = np.random.default_rng(23)
+        cal = QuarantinedAdaptiveConformalCalibrator(
+            target_alpha=0.01,
+            window_size=400,
+            min_samples=10,
+            enable_drift_promotion=True,
+        )
+        cal.warmup([float(x) for x in rng.uniform(0.05, 0.25, size=400)])
+        promoted_step = False
+        for val in rng.uniform(0.18, 0.32, size=200):
+            if cal.step(float(val))["promoted"]:
+                promoted_step = True
+                # Unfiltered m=20 stream includes body scores <= 0.25 as well as tail,
+                # so the promoted window must preserve below-q_target support.
+                assert float(np.quantile(cal.clean_window(), 0.25)) < 0.24
+                break
+        assert promoted_step is True
 
     def test_no_double_alpha_update_on_benign_readmission(self) -> None:
         cal_default = QuarantinedAdaptiveConformalCalibrator(

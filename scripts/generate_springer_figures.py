@@ -652,8 +652,8 @@ def make_fig3_burst_and_combined(full_exp: dict[str, Any]) -> Path:
 
     # Panel (b): Exp 3 Combined Drift + 500-Burst Pareto scatter
     method_specs = [
-        ("closed_loop_quarantined_aci", "Q-ACI (Closed)", C_QACI_CLOSED, "D", (0.062, 1.005), "left"),
-        ("quarantined_aci", "Q-ACI (Open)", C_QACI_OPEN, "o", (0.072, 0.885), "left"),
+        ("closed_loop_quarantined_aci", "Q-ACI (Closed)", C_QACI_CLOSED, "D", (0.045, 1.005), "left"),
+        ("quarantined_aci", "Q-ACI (Open)", C_QACI_OPEN, "o", (0.010, 0.785), "left"),
         ("static_conformal", "Static Conformal", C_STATIC, "^", (0.145, 0.855), "left"),
         ("isolation_forest", "Isolation Forest", C_IFOREST, "P", (0.115, 0.565), "left"),
         ("naive_aci", "Naive ACI", C_NAIVE, "s", (0.048, 0.145), "left"),
@@ -981,7 +981,7 @@ def make_fig6_ablation_and_sensitivity(
         ("full_qaci_open", "Full Q-ACI (Open)"),
         ("wo_alpha_freeze", r"w/o $\alpha_t$ Freeze"),
         ("wo_loop_check", "w/o Loop Check"),
-        ("wo_drift_promotion", "w/o Drift Promo"),
+        ("with_ks_drift_promotion", "w/ KS Drift Promo"),
         ("wo_caida_valley", "w/o CAIDA Valley"),
         ("wo_origin_check", "w/o Origin Check"),
         ("wo_quarantine", "w/o Quarantine"),
@@ -1071,8 +1071,8 @@ def make_fig6_ablation_and_sensitivity(
 
     ax_b.set_xticks(x_idx)
     ax_b.set_xticklabels(["Low", "Nom-L", "Nom-H", "High"], fontsize=6.3)
-    ax_b.set_ylim(0.85, 1.01)
-    ax_b2.set_ylim(0.0, 0.12)
+    ax_b.set_ylim(0.72, 1.02)
+    ax_b2.set_ylim(0.0, 0.34)
     ax_b.set_xlabel("Sweep Level (Solid: F1, Dash: FPR)")
     ax_b.set_ylabel("Overall F1 ($\\uparrow$)")
     ax_b2.set_ylabel("Drift FPR ($\\downarrow$)", fontsize=7.0)

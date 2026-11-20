@@ -1002,12 +1002,13 @@ def run_exp4(
 
     years = [y["year"] for y in seed_runs[0]["years"]]
     met_keys = ("f1", "recall", "precision", "fdr", "fpr")
+    exp4_methods = (*SIX_METHODS, "closed_loop_quarantined_aci")
     per_year_agg: dict[str, Any] = {}
 
     for yr_idx, yr in enumerate(years):
         yr_runs = [sr["years"][yr_idx] for sr in seed_runs]
         yr_methods: dict[str, dict[str, Any]] = {}
-        for m in SIX_METHODS:
+        for m in exp4_methods:
             yr_methods[m] = {
                 mk: _agg_stats([yr_r["methods"][m][mk] for yr_r in yr_runs])
                 for mk in met_keys
@@ -1033,7 +1034,7 @@ def run_exp4(
         }
 
     aggregate_6yr: dict[str, dict[str, Any]] = {}
-    for m in SIX_METHODS:
+    for m in exp4_methods:
         aggregate_6yr[m] = {
             mk: _agg_stats([sr["aggregate"][m][mk] for sr in seed_runs])
             for mk in met_keys
@@ -1211,7 +1212,7 @@ def _eval_calibrator_on_combined(
     window_size: int,
     gamma: float,
     enable_quarantine: bool = True,
-    enable_drift_promotion: bool = True,
+    enable_drift_promotion: bool = False,
     freeze_alpha_on_quarantine: bool = True,
     closed_loop: bool = False,
 ) -> dict[str, float]:
@@ -1349,9 +1350,9 @@ def _exp6_seed_worker(seed: int) -> dict[str, Any]:
         ("full_qaci_closed", (True, True, True, True), {"closed_loop": True}),
         ("wo_quarantine", (True, True, True, True), {"enable_quarantine": False}),
         (
-            "wo_drift_promotion",
+            "with_ks_drift_promotion",
             (True, True, True, True),
-            {"enable_drift_promotion": False},
+            {"enable_drift_promotion": True},
         ),
         (
             "wo_alpha_freeze",

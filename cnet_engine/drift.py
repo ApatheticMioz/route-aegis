@@ -1090,11 +1090,13 @@ def run_multiyear_mrt_experiment(
         "as_path_poisoning",
     )
 
+    eval_methods = (*SIX_METHODS, "closed_loop_quarantined_aci")
     yearly_reports: list[dict[str, Any]] = []
-    agg_counts: dict[str, list[int]] = {m: [0, 0, 0, 0] for m in SIX_METHODS}
+    agg_counts: dict[str, list[int]] = {m: [0, 0, 0, 0] for m in eval_methods}
 
     shared_sc: NonConformityScorer | None = None
     shared_qaci: QuarantinedAdaptiveConformalCalibrator | None = None
+    shared_qaci_closed: QuarantinedAdaptiveConformalCalibrator | None = None
     shared_naive: _NaiveACIBaseline | None = None
     shared_static_q = 0.0
     shared_gauss_thr = 0.0
@@ -1139,6 +1141,10 @@ def run_multiyear_mrt_experiment(
             target_alpha=target_alpha, window_size=1000
         )
         shared_qaci.warm_fill(cal_scores[-1000:].tolist())
+        shared_qaci_closed = QuarantinedAdaptiveConformalCalibrator(
+            target_alpha=target_alpha, window_size=1000
+        )
+        shared_qaci_closed.warm_fill(cal_scores[-1000:].tolist())
         shared_naive = _NaiveACIBaseline(
             cal_scores, target_alpha=target_alpha, window_size=1000
         )
@@ -1185,6 +1191,10 @@ def run_multiyear_mrt_experiment(
                 target_alpha=target_alpha, window_size=1000
             )
             qaci.warm_fill(cal_scores[-1000:].tolist())
+            qaci_closed = QuarantinedAdaptiveConformalCalibrator(
+                target_alpha=target_alpha, window_size=1000
+            )
+            qaci_closed.warm_fill(cal_scores[-1000:].tolist())
             naive = _NaiveACIBaseline(
                 cal_scores, target_alpha=target_alpha, window_size=1000
             )
@@ -1203,11 +1213,13 @@ def run_multiyear_mrt_experiment(
         else:
             assert shared_sc is not None
             assert shared_qaci is not None
+            assert shared_qaci_closed is not None
             assert shared_naive is not None
             assert shared_iso is not None
             assert shared_lof is not None
             sc = shared_sc
             qaci = shared_qaci
+            qaci_closed = shared_qaci_closed
             naive = shared_naive
             static_q = shared_static_q
             gauss_thr = shared_gauss_thr
@@ -1260,7 +1272,7 @@ def run_multiyear_mrt_experiment(
         iso_al = iso.predict(feats) == -1
         lof_al = lof.predict(feats) == -1
 
-        yr_counts: dict[str, list[int]] = {m: [0, 0, 0, 0] for m in SIX_METHODS}
+        yr_counts: dict[str, list[int]] = {m: [0, 0, 0, 0] for m in eval_methods}
         nat_scores: list[float] = []
         nat_valleys = 0
         nat_loops = 0
@@ -1277,10 +1289,20 @@ def run_multiyear_mrt_experiment(
             s = bd.score
             diag_q = qaci.step(s)
             al_q = _qaci_alert(diag_q)
+            diag_c = qaci_closed.step(s)
+            al_c = _qaci_alert(diag_c)
+            if (
+                al_c
+                and bd.v_origin == 0.0
+                and bd.v_valley == 0.0
+                and bd.v_loop == 0.0
+            ):
+                qaci_closed.admit_verified_benign(s, update_alpha=False)
             al_n = naive.step(s)
 
             decisions = {
                 "quarantined_aci": al_q,
+                "closed_loop_quarantined_aci": al_c,
                 "naive_aci": al_n,
                 "static_conformal": bool(s > static_q),
                 "gaussian_4sigma": bool(s > gauss_thr),
@@ -1306,7 +1328,7 @@ def run_multiyear_mrt_experiment(
                 "natural_valley_rate": float(nat_valleys / max(1, len(raw_year))),
                 "natural_loop_rate": float(nat_loops / max(1, len(raw_year))),
                 "methods": {
-                    m: _compute_binary_metrics(*yr_counts[m]) for m in SIX_METHODS
+                    m: _compute_binary_metrics(*yr_counts[m]) for m in eval_methods
                 },
             }
         )
@@ -1318,7 +1340,9 @@ def run_multiyear_mrt_experiment(
         "static_threshold": float(last_static_q),
         "gaussian_4sigma_threshold": float(last_gauss_thr),
         "years": yearly_reports,
-        "aggregate": {m: _compute_binary_metrics(*agg_counts[m]) for m in SIX_METHODS},
+        "aggregate": {
+            m: _compute_binary_metrics(*agg_counts[m]) for m in eval_methods
+        },
     }
 
 
