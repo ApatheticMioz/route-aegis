@@ -15,7 +15,6 @@ Covers:
 from __future__ import annotations
 
 import ast
-from math import ceil, sqrt
 from pathlib import Path
 
 import numpy as np
@@ -375,20 +374,63 @@ class TestQuarantinedACI:
             QuarantinedAdaptiveConformalCalibrator(gamma=0.0)
         with pytest.raises(ValueError):
             QuarantinedAdaptiveConformalCalibrator(min_samples=-1)
+        with pytest.raises(ValueError):
+            QuarantinedAdaptiveConformalCalibrator(tukey_multiplier=0.0)
 
-    def test_probation_capacity_is_derived(self) -> None:
-        # m = max(min_samples, ceil(sqrt(window_size))) — zero magic numbers.
-        for window in (100, 225, 1000, 400):
-            cal = QuarantinedAdaptiveConformalCalibrator(
-                target_alpha=0.01, window_size=window, min_samples=10
-            )
-            expected = max(10, ceil(sqrt(window)))
-            assert cal.probation_capacity == expected
-        # min_samples dominates when it exceeds sqrt(window).
+    def test_downward_regime_shift_evicts_old_tail_within_W_steps(self) -> None:
+        # Strict finite-W FIFO guarantees zero immortal warmup memory:
+        # after shifting from [0.20, 0.60] to [0.10, 0.20] for 2*W steps,
+        # all old high warmup scores are evicted and 0.55 alerts cleanly.
+        rng = np.random.default_rng(42)
+        window = 500
         cal = QuarantinedAdaptiveConformalCalibrator(
-            target_alpha=0.01, window_size=100, min_samples=20
+            target_alpha=0.01, window_size=window, gamma=0.005
         )
-        assert cal.probation_capacity == 20
+        cal.warmup([float(x) for x in rng.uniform(0.20, 0.60, size=window)])
+        for _ in range(2 * window):
+            cal.step(float(rng.uniform(0.10, 0.20)))
+        assert float(np.max(cal.clean_window())) <= 0.20
+        probe = cal.step(0.55)
+        assert probe["q_t"] < 0.22
+        assert probe["is_alert"] is True
+
+    def test_stationary_beta_calibration_no_self_truncation(self) -> None:
+        # Two-branch Tukey (k=3.0) + strict FIFO + two-sided ACI (gamma=0.005)
+        # holds stationary Beta(0.5, 3) empirical FPR near target_alpha=0.01
+        # with zero self-truncation and smooth alpha_t (no 1e-4 collapse).
+        rng = np.random.default_rng(19)
+        cal = QuarantinedAdaptiveConformalCalibrator(
+            target_alpha=0.01, window_size=500, gamma=0.005
+        )
+        cal.warmup([float(x) for x in rng.beta(0.5, 3.0, size=500)])
+        alerts = 0
+        n_steps = 5000
+        for _ in range(n_steps):
+            diag = cal.step(float(rng.beta(0.5, 3.0)))
+            assert float(diag["fence"]) >= max(float(diag["q_t"]), 0.0)
+            if diag["is_alert"]:
+                alerts += 1
+        assert alerts / n_steps <= 0.025
+        assert cal.alpha > 0.005
+
+    def test_two_sided_aci_smooth_gamma_and_recovery_above_target(self) -> None:
+        # Smooth gamma=0.005 eliminates single-FP collapse to ALPHA_MIN=1e-4,
+        # and standard two-sided ACI allows alpha_t to recover above target_alpha.
+        cal = QuarantinedAdaptiveConformalCalibrator(
+            target_alpha=0.01, window_size=200
+        )
+        assert cal.gamma == pytest.approx(0.005)
+        cal.warmup([0.1 + 0.1 * (i / 199.0) for i in range(200)])
+        # Single non-quarantined alert within fence (or forced non-quarantined):
+        diag_fp = cal.step(0.25, force_quarantine=False)
+        assert diag_fp["is_alert"] is True
+        assert diag_fp["alpha_next"] == pytest.approx(0.01 + 0.005 * (0.01 - 1.0))
+        assert float(diag_fp["alpha_next"]) > 0.004
+
+        for _ in range(2000):
+            diag = cal.step(0.05)
+            assert float(diag["alpha_next"]) <= 0.5 + 1e-12
+        assert cal.alpha > 0.01
 
     def test_tukey_outer_fence_quarantines_500_attack_burst(self) -> None:
         cal = QuarantinedAdaptiveConformalCalibrator(
@@ -491,145 +533,6 @@ class TestQuarantinedACI:
         assert ext_fz >= ext_up
         assert mild_fz > mild_up  # the freeze advantage is real, not a tie
 
-    def test_kS_drift_promotion_promotes_genuine_regime_shift(self) -> None:
-        # A coherent upward regime shift (moderate exceedances inside the fence)
-        # triggers unbiased binomial + KS confirmation and promotes the recent
-        # stream into the clean window, resetting alpha to target on promotion.
-        rng = np.random.default_rng(7)
-        cal = QuarantinedAdaptiveConformalCalibrator(
-            target_alpha=0.01,
-            window_size=500,
-            min_samples=10,
-            enable_drift_promotion=True,
-        )
-        cal.warmup([float(x) for x in rng.uniform(0.05, 0.25, size=500)])
-
-        promoted_alphas: list[float] = []
-        drift = [float(x) for x in rng.uniform(0.20, 0.45, size=300)]
-        for val in drift:
-            diag = cal.step(val)
-            if diag["promoted"]:
-                promoted_alphas.append(float(diag["alpha_next"]))
-        assert len(promoted_alphas) >= 1
-        # The clean window now tracks the new (higher) regime.
-        assert float(np.max(cal.clean_window())) > 0.35
-        # Every KS promotion resets alpha back to target on the promotion step.
-        assert all(a == pytest.approx(0.01) for a in promoted_alphas)
-
-    def test_kS_promotion_direction_is_stochastically_larger(self) -> None:
-        # Verify the KS direction: a probation buffer of scores *larger* than the
-        # clean window must trigger promotion, while a buffer of scores *smaller*
-        # than the clean window must NOT (probation just clears, no promotion).
-        cal = QuarantinedAdaptiveConformalCalibrator(
-            target_alpha=0.01,
-            window_size=100,
-            min_samples=10,
-            enable_drift_promotion=True,
-        )
-        cal.warmup([0.5] * 100)
-        cal._probation_buffer.extend([0.9] * 10)  # stochastically larger
-        assert cal._maybe_promote_drift() is True
-        assert cal.total_promoted_count == 10
-
-        cal2 = QuarantinedAdaptiveConformalCalibrator(
-            target_alpha=0.01,
-            window_size=100,
-            min_samples=10,
-            enable_drift_promotion=True,
-        )
-        cal2.warmup([0.5] * 100)
-        cal2._probation_buffer.extend([0.1] * 10)  # stochastically smaller
-        assert cal2._maybe_promote_drift() is False
-        assert cal2.total_promoted_count == 0
-        assert not cal2._probation_buffer  # cleared, not promoted
-
-    def test_kS_promotion_disabled_by_flag_and_default(self) -> None:
-        cal_default = QuarantinedAdaptiveConformalCalibrator(
-            target_alpha=0.01, window_size=100, min_samples=10
-        )
-        assert cal_default.enable_drift_promotion is False
-        cal = QuarantinedAdaptiveConformalCalibrator(
-            target_alpha=0.01,
-            window_size=100,
-            min_samples=10,
-            enable_drift_promotion=False,
-        )
-        cal.warmup([0.5] * 100)
-        cal._probation_buffer.extend([0.9] * 10)
-        assert cal._maybe_promote_drift() is False
-        assert cal.total_promoted_count == 0
-
-    def test_one_sided_anomaly_gating_caps_alpha_at_target(self) -> None:
-        cal = QuarantinedAdaptiveConformalCalibrator(
-            target_alpha=0.01, window_size=200, gamma=0.05
-        )
-        cal.warmup([0.1 + 0.1 * (i / 199.0) for i in range(200)])
-        for _ in range(2000):
-            diag = cal.step(0.05)
-            assert float(diag["alpha_next"]) <= 0.01 + 1e-12
-        assert cal.alpha == pytest.approx(0.01)
-
-    def test_tail_rank_guard_prevents_censoring_self_truncation(self) -> None:
-        rng = np.random.default_rng(19)
-        warm = [
-            float(rng.uniform(0.55, 0.61))
-            if i % 20 == 0
-            else float(rng.uniform(0.20, 0.35))
-            for i in range(500)
-        ]
-        cal = QuarantinedAdaptiveConformalCalibrator(
-            target_alpha=0.01, window_size=500, gamma=0.05
-        )
-        cal.warmup(warm)
-        alerts = 0
-        n_steps = 5000
-        for i in range(n_steps):
-            val = (
-                float(rng.uniform(0.55, 0.61))
-                if (i % 20 == 0 or rng.random() < 0.01)
-                else float(rng.uniform(0.20, 0.35))
-            )
-            if cal.step(val)["is_alert"]:
-                alerts += 1
-        assert float(np.quantile(cal.clean_window(), 0.99)) >= 0.54
-        assert alerts / n_steps < 0.03
-
-    def test_storm_suspends_ks_drift_promotion(self) -> None:
-        rng = np.random.default_rng(11)
-        cal = QuarantinedAdaptiveConformalCalibrator(
-            target_alpha=0.01,
-            window_size=225,
-            min_samples=10,
-            enable_drift_promotion=True,
-        )
-        cal.warmup([float(x) for x in rng.uniform(0.05, 0.25, size=225)])
-        # Interleave extreme Tukey outliers (> fence=0.50) with moderate scores:
-        # active extreme-quarantine storm must suspend KS promotion.
-        for i in range(120):
-            val = 0.90 if i % 4 == 0 else 0.35
-            diag = cal.step(val)
-            assert diag["promoted"] is False
-        assert cal.total_promoted_count == 0
-
-    def test_ks_promotion_admits_unfiltered_recent_stream_not_tail_only(self) -> None:
-        rng = np.random.default_rng(23)
-        cal = QuarantinedAdaptiveConformalCalibrator(
-            target_alpha=0.01,
-            window_size=400,
-            min_samples=10,
-            enable_drift_promotion=True,
-        )
-        cal.warmup([float(x) for x in rng.uniform(0.05, 0.25, size=400)])
-        promoted_step = False
-        for val in rng.uniform(0.18, 0.32, size=200):
-            if cal.step(float(val))["promoted"]:
-                promoted_step = True
-                # Unfiltered m=20 stream includes body scores <= 0.25 as well as tail,
-                # so the promoted window must preserve below-q_target support.
-                assert float(np.quantile(cal.clean_window(), 0.25)) < 0.24
-                break
-        assert promoted_step is True
-
     def test_no_double_alpha_update_on_benign_readmission(self) -> None:
         cal_default = QuarantinedAdaptiveConformalCalibrator(
             target_alpha=0.15, window_size=100, gamma=0.05
@@ -641,8 +544,8 @@ class TestQuarantinedACI:
         cal_default.warmup(baseline)
         cal_explicit.warmup(baseline)
 
-        # A 0.50 score exceeds the (1 - alpha_eff) quantile -> alerted -> and,
-        # being within the Tukey fence, lands in probation (not quarantine).
+        # A 0.50 score exceeds the (1 - alpha_eff) quantile and Tukey fence ->
+        # alerted and quarantined.
         diag1 = cal_default.step(0.50)
         assert diag1["is_alert"] is True
         alpha_after_step = float(diag1["alpha_next"])

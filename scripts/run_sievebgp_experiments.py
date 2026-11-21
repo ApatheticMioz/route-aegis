@@ -73,7 +73,6 @@ SEEDS_5: list[int] = [101, 202, 303, 404, 505]
 PIPELINE_SEED: int = 42
 
 DEFAULT_OUTPUT_PATH = _REPO_ROOT / "results" / "sievebgp_full_experiments.json"
-LOCAL_VLLM_SWEEP_PATH = _REPO_ROOT / "results" / "local_vllm_sweep_results.json"
 
 SIX_YEAR_MRT_FILES: tuple[tuple[str, Path], ...] = (
     ("2021", DEFAULT_DATA_DIR / "updates.20211101.0000.gz"),
@@ -269,7 +268,7 @@ def _exp1_worker(seed: int) -> dict[str, Any]:
     res = run_drift_evaluation(
         target_fdr=0.01,
         window_size=500,
-        adaptation_rate=0.05,
+        adaptation_rate=0.005,
         seed=seed,
     )
     records = res["records"]
@@ -465,7 +464,7 @@ def run_exp1(n_workers: int) -> dict[str, Any]:
         "config": {
             "alpha": 0.01,
             "window_size": 500,
-            "gamma": 0.05,
+            "gamma": 0.005,
             "epochs": epoch_names,
             "n_steps_per_epoch": 800,
             "total_steps": 2400,
@@ -543,10 +542,12 @@ def _run_sustained_burst_with_traces(
     )
 
     qaci = QuarantinedAdaptiveConformalCalibrator(
-        target_alpha=target_alpha, window_size=1000
+        target_alpha=target_alpha, window_size=1000, gamma=0.005
     )
     qaci.warm_fill(cal_scores.tolist())
-    naive = _NaiveACIBaseline(cal_scores, target_alpha=target_alpha, window_size=1000)
+    naive = _NaiveACIBaseline(
+        cal_scores, target_alpha=target_alpha, window_size=1000, gamma=0.005
+    )
     static_q = float(np.quantile(cal_scores, 1.0 - target_alpha))
     gauss_thr = float(
         cal_scores.mean() + 4.0 * max(1e-6, float(cal_scores.std(ddof=1)))
@@ -835,7 +836,7 @@ def run_exp2(n_workers: int, caida_2026: CAIDARelationships) -> dict[str, Any]:
         "config": {
             "alpha": 0.01,
             "window_size": 1000,
-            "gamma": 0.05,
+            "gamma": 0.005,
             "pre_benign": 500,
             "burst_size": 500,
             "post_benign": 500,
@@ -869,6 +870,8 @@ def _exp3_worker(seed: int) -> dict[str, Any]:
         caida=caida_2026,
         mrt_2026_path=mrt_2026,
         target_alpha=0.01,
+        window_size=500,
+        gamma=0.005,
         seed=seed,
     )
     out: dict[str, dict[str, float]] = {}
@@ -955,8 +958,8 @@ def run_exp3(n_workers: int, caida_2026: CAIDARelationships) -> dict[str, Any]:
         "seeds": list(SEEDS_10),
         "config": {
             "alpha": 0.01,
-            "window_size": 1000,
-            "gamma": 0.05,
+            "window_size": 500,
+            "gamma": 0.005,
             "drift_steps": 1000,
             "burst_size": 500,
             "post_benign_steps": 500,
@@ -1049,6 +1052,8 @@ def run_exp4(
             "attacks_per_year": 200,
             "per_epoch_warmup": True,
             "target_alpha": 0.01,
+            "window_size": 1000,
+            "gamma": 0.005,
         },
         "elapsed_s": round(time.perf_counter() - t0, 3),
         "per_year": per_year_agg,
@@ -1212,8 +1217,8 @@ def _eval_calibrator_on_combined(
     window_size: int,
     gamma: float,
     enable_quarantine: bool = True,
-    enable_drift_promotion: bool = False,
     freeze_alpha_on_quarantine: bool = True,
+    tukey_multiplier: float = 3.0,
     closed_loop: bool = False,
 ) -> dict[str, float]:
     qcal = QuarantinedAdaptiveConformalCalibrator(
@@ -1221,8 +1226,8 @@ def _eval_calibrator_on_combined(
         window_size=window_size,
         gamma=gamma,
         enable_quarantine=enable_quarantine,
-        enable_drift_promotion=enable_drift_promotion,
         freeze_alpha_on_quarantine=freeze_alpha_on_quarantine,
+        tukey_multiplier=tukey_multiplier,
     )
     qcal.warmup(cal_scores[-window_size:].tolist())
 
@@ -1346,19 +1351,19 @@ def _exp6_seed_worker(seed: int) -> dict[str, Any]:
     post_len = len(post_upds)
 
     ablation_specs: list[tuple[str, tuple[bool, bool, bool, bool], dict[str, Any]]] = [
-        ("full_qaci_open", (True, True, True, True), {"closed_loop": False}),
         ("full_qaci_closed", (True, True, True, True), {"closed_loop": True}),
-        ("wo_quarantine", (True, True, True, True), {"enable_quarantine": False}),
+        ("full_qaci_open", (True, True, True, True), {"closed_loop": False}),
         (
-            "with_ks_drift_promotion",
+            "tukey_inner_fence_k15",
             (True, True, True, True),
-            {"enable_drift_promotion": True},
+            {"tukey_multiplier": 1.5},
         ),
         (
             "wo_alpha_freeze",
             (True, True, True, True),
             {"freeze_alpha_on_quarantine": False},
         ),
+        ("wo_quarantine", (True, True, True, True), {"enable_quarantine": False}),
         ("wo_caida_valley", (True, True, False, True), {}),
         ("wo_embedding", (False, True, True, True), {}),
         ("wo_origin_check", (True, False, True, True), {}),
@@ -1376,8 +1381,8 @@ def _exp6_seed_worker(seed: int) -> dict[str, Any]:
             burst_len,
             post_len,
             target_alpha=0.01,
-            window_size=1000,
-            gamma=0.05,
+            window_size=500,
+            gamma=0.005,
             **cal_kwargs,
         )
 
@@ -1397,7 +1402,7 @@ def _exp6_seed_worker(seed: int) -> dict[str, Any]:
             post_len,
             target_alpha=0.01,
             window_size=w_val,
-            gamma=0.05,
+            gamma=0.005,
         )
     for g_val in (0.005, 0.01, 0.05, 0.10):
         hp_out["gamma"][str(g_val)] = _eval_calibrator_on_combined(
@@ -1421,7 +1426,7 @@ def _exp6_seed_worker(seed: int) -> dict[str, Any]:
             post_len,
             target_alpha=a_val,
             window_size=500,
-            gamma=0.05,
+            gamma=0.005,
         )
 
     return {
@@ -1493,18 +1498,68 @@ def run_exp6(n_workers: int, caida_2026: CAIDARelationships) -> dict[str, Any]:
                 for mk in met_keys
             }
 
+    # 5-seed post-burst mid-tail probe A/B (freeze_alpha_on_quarantine True vs False)
+    freeze_ab_rows: dict[str, list[dict[str, float]]] = {"freeze_true": [], "freeze_false": []}
+    for p_seed in SEEDS_5:
+        rng_p = np.random.default_rng(p_seed)
+        warm_p = [float(x) for x in rng_p.beta(0.5, 3.0, size=1000)]
+        for fz_flag, fz_key in ((True, "freeze_true"), (False, "freeze_false")):
+            cal_p = QuarantinedAdaptiveConformalCalibrator(
+                target_alpha=0.01,
+                window_size=1000,
+                gamma=0.005,
+                freeze_alpha_on_quarantine=fz_flag,
+            )
+            cal_p.warm_fill(warm_p)
+            burst_hits = sum(
+                1
+                for i in range(500)
+                if cal_p.step(0.90 + 0.09 * ((i % 10) / 10.0))["is_alert"]
+            )
+            alpha_after_burst = float(cal_p.alpha)
+            ext_hits = sum(
+                1
+                for i in range(50)
+                if cal_p.step(0.85 + 0.05 * ((i % 10) / 10.0))["is_alert"]
+            )
+            mild_hits = sum(
+                1
+                for i in range(50)
+                if cal_p.step(0.74 + 0.04 * ((i % 10) / 10.0))["is_alert"]
+            )
+            freeze_ab_rows[fz_key].append(
+                {
+                    "seed": float(p_seed),
+                    "burst_recall": burst_hits / 500.0,
+                    "alpha_after_burst": alpha_after_burst,
+                    "extreme_probe_recall": ext_hits / 50.0,
+                    "mild_probe_recall": mild_hits / 50.0,
+                }
+            )
+
+    post_burst_freeze_ab: dict[str, Any] = {}
+    for fz_key, rows in freeze_ab_rows.items():
+        post_burst_freeze_ab[fz_key] = {
+            "per_seed": rows,
+            "burst_recall": _agg_stats([r["burst_recall"] for r in rows]),
+            "alpha_after_burst": _agg_stats([r["alpha_after_burst"] for r in rows]),
+            "extreme_probe_recall": _agg_stats([r["extreme_probe_recall"] for r in rows]),
+            "mild_probe_recall": _agg_stats([r["mild_probe_recall"] for r in rows]),
+        }
+
     return {
         "experiment": "exp6_component_ablation_and_hyperparameter_sensitivity",
         "seeds": list(SEEDS_5),
         "dataset": "combined_covariate_drift_and_500_burst",
         "elapsed_s": round(time.perf_counter() - t0, 3),
-        "ablation_base_config": {"alpha": 0.01, "window_size": 1000, "gamma": 0.05},
+        "ablation_base_config": {"alpha": 0.01, "window_size": 500, "gamma": 0.005},
         "component_ablations": ablations_agg,
         "hyperparameter_sweeps": {
-            "window_size_fixed_alpha_0.01_gamma_0.05": hp_agg["window_size"],
+            "window_size_fixed_alpha_0.01_gamma_0.005": hp_agg["window_size"],
             "gamma_fixed_alpha_0.01_W_500": hp_agg["gamma"],
-            "target_alpha_fixed_W_500_gamma_0.05": hp_agg["target_alpha"],
+            "target_alpha_fixed_W_500_gamma_0.005": hp_agg["target_alpha"],
         },
+        "post_burst_freeze_ab_5seed": post_burst_freeze_ab,
     }
 
 
@@ -1616,30 +1671,16 @@ def run_exp7(
             "p_value_max": float(max(pvals)),
         }
 
-    # Read-only lookup of per-alert token count from local_vllm_sweep_results.json
-    sweep_raw = json.loads(LOCAL_VLLM_SWEEP_PATH.read_text(encoding="utf-8"))
-    run0 = sweep_raw["runs"][0]
-    tok = run0["token_metrics"]
-    mean_tot_tok = float(tok["mean_total_tokens"])
-    mean_prompt_tok = float(tok["mean_prompt_tokens"])
-    mean_comp_tok = float(tok["mean_completion_tokens"])
-
-    ungated_232_tokens = n_incidents * mean_tot_tok
-    gated_232_tokens = k_star * mean_tot_tok
-    saved_232_tokens = ungated_232_tokens - gated_232_tokens
-
     c120 = exp5_report["continuous_120k"]
     n_stream_eval = int(c120["evaluated_announcements"])
     qaci_stream_alerts = int(c120["methods"]["quarantined_aci"]["alerts"])
     qaci_stream_rate = float(c120["methods"]["quarantined_aci"]["alert_rate"])
-    ungated_stream_tokens = n_stream_eval * mean_tot_tok
-    gated_stream_tokens = qaci_stream_alerts * mean_tot_tok
-    saved_stream_tokens = ungated_stream_tokens - gated_stream_tokens
+    benign_te = per_category["benign_traffic_engineering"]
 
     return {
-        "experiment": "exp7_routellm_232_and_zero_token_gating",
+        "experiment": "exp7_routellm_232_churn_gating",
         "seed": PIPELINE_SEED,
-        "config": {"window_size": 1000, "alpha": 0.01, "gamma": 0.05},
+        "config": {"window_size": 1000, "alpha": 0.01, "gamma": 0.005},
         "elapsed_s": round(time.perf_counter() - t0, 3),
         "n_rib_baseline": len(rib),
         "n_incidents": n_incidents,
@@ -1659,35 +1700,26 @@ def run_exp7(
             "malicious": _quantiles_summary(mal_pvals),
             "benign": _quantiles_summary(ben_pvals),
         },
-        "token_savings_projection": {
-            "source_file": str(LOCAL_VLLM_SWEEP_PATH.relative_to(_REPO_ROOT)),
-            "source_run_key": str(run0["run_key"]),
-            "source_model": str(run0["model"]),
-            "observed_n_processed": int(run0["n_processed"]),
-            "observed_total_tokens": int(tok["total_tokens"]),
-            "mean_total_tokens_per_alert": mean_tot_tok,
-            "mean_prompt_tokens_per_alert": mean_prompt_tok,
-            "mean_completion_tokens_per_alert": mean_comp_tok,
+        "churn_suppression_summary": {
             "routellm_232": {
-                "ungated_incidents": n_incidents,
-                "gated_alerts": k_star,
-                "dormant_incidents": n_incidents - k_star,
-                "ungated_projected_tokens": round(ungated_232_tokens, 1),
-                "gated_projected_tokens": round(gated_232_tokens, 1),
-                "saved_tokens": round(saved_232_tokens, 1),
-                "token_savings_pct": round(
+                "total_incidents": n_incidents,
+                "alerted": k_star,
+                "dormant": n_incidents - k_star,
+                "churn_suppressed_pct": round(
                     100.0 * (n_incidents - k_star) / n_incidents, 2
                 ),
+                "benign_te_total": int(benign_te["support"]),
+                "benign_te_dormant": int(benign_te["dormant"]),
+                "benign_specificity_pct": round(
+                    100.0 * float(benign_te["specificity"]), 2
+                ),
             },
-            "continuous_2026_stream_projection": {
+            "continuous_2026_stream": {
                 "evaluated_announcements": n_stream_eval,
                 "qaci_alerts": qaci_stream_alerts,
                 "qaci_alert_rate": qaci_stream_rate,
                 "dormant_announcements": n_stream_eval - qaci_stream_alerts,
-                "ungated_projected_tokens": round(ungated_stream_tokens, 1),
-                "gated_projected_tokens": round(gated_stream_tokens, 1),
-                "saved_tokens": round(saved_stream_tokens, 1),
-                "token_savings_pct": round(100.0 * (1.0 - qaci_stream_rate), 3),
+                "churn_suppressed_pct": round(100.0 * (1.0 - qaci_stream_rate), 3),
             },
         },
     }

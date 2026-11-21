@@ -9,7 +9,7 @@ Part 1 — Genuine Historical RIPE RIS ``rrc00`` BGP Incidents (ZERO synthetic a
 
   Evaluates all 6 streaming methods (``quarantined_aci``, ``naive_aci``,
   ``static_conformal``, ``gaussian_4sigma``, ``isolation_forest``, ``lof``)
-  with ``W=1000, alpha=0.01, gamma=0.05`` strictly on pre-incident warmup data
+  with ``W=1000, alpha=0.01, gamma=0.005`` strictly on pre-incident warmup data
   with zero attack leakage, reporting recall, background alert rate (churn),
   churn suppression, precision, F1, AUPRC, TTD (updates & BGP seconds),
   component activation breakdowns, and binned time-series traces.
@@ -75,7 +75,7 @@ DEFAULT_OUTPUT_PATH = _REPO_ROOT / "results" / "sievebgp_real_incidents.json"
 
 WINDOW_SIZE = 1000
 TARGET_ALPHA = 0.01
-GAMMA = 0.05
+GAMMA = 0.005
 CAL_TAIL_SIZE = 10_000
 FIVE_SEEDS: tuple[int, ...] = (101, 202, 303, 404, 505)
 VERIFIER_ETAS: tuple[float, ...] = (0.00, 0.02, 0.05, 0.10, 0.25, 0.50)
@@ -369,7 +369,6 @@ def evaluate_real_incident(
         window_size=WINDOW_SIZE,
         gamma=GAMMA,
         enable_quarantine=False,
-        enable_drift_promotion=False,
     )
     naive.warm_fill(cal_scores[-WINDOW_SIZE:].tolist())
 
@@ -554,7 +553,6 @@ def evaluate_real_incident(
         "raw_score_auprc": _safe_auprc(y_true, test_scores),
         "qaci_final_clean_window_len": len(qaci),
         "qaci_total_quarantined": qaci.total_quarantined,
-        "qaci_total_promoted": qaci.total_promoted_count,
         "attack_component_breakdown": _component_summary(att_bds),
         "background_component_breakdown": _component_summary(bg_bds),
         "methods": methods_out,

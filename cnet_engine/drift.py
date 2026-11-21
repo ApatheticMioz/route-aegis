@@ -2,18 +2,18 @@
 
 Evaluates RouteAegis's **Quarantined Adaptive Conformal Inference (Q-ACI)**
 against five streaming / static baselines:
-  1. ``quarantined_aci`` — Q-ACI: ACI + Tukey outer-fence quarantine + KS drift
-     promotion, with verified-benign closed-loop admission
+  1. ``quarantined_aci`` — Q-ACI: strict-FIFO two-sided ACI + two-branch Tukey
+     outer-fence quarantine, with optional verified-benign closed-loop admission
   2. ``naive_aci`` — Unquarantined Gibbs & Candes ACI (vulnerable to burst poisoning)
   3. ``static_conformal`` — Frozen ``(1 - alpha)`` baseline split-conformal quantile
   4. ``gaussian_4sigma`` — Parametric Gaussian ``mu + 4 * sigma`` baseline threshold
   5. ``isolation_forest`` — ``sklearn.ensemble.IsolationForest`` fitted on warmup
   6. ``lof`` — ``sklearn.neighbors.LocalOutlierFactor(novelty=True)`` fitted on warmup
 
-The Q-ACI isolates extreme (beyond-Tukey-outer-fence) alerted scores from the
-null window (burst-poisoning resistance) and adapts to genuine covariate drift
-via a nonparametric two-sample KS promotion of the moderate (inner-fence)
-exceedances, without any oracle labels.
+Q-ACI isolates extreme (beyond-Tukey-outer-fence) alerted scores from the
+null window (burst-poisoning resistance) while admitting scores within the fence
+into its strict finite-``W`` FIFO window so genuine covariate drift is tracked
+without censoring self-truncation or immortal warmup memory.
 
 Includes the deterministic 3-epoch real RIPE RIS ``rrc00`` MRT drift benchmark
 (``EpochSpec``, ``default_epochs``, ``run_drift_evaluation``,
@@ -271,7 +271,7 @@ def run_drift_evaluation(
     *,
     target_fdr: float = DEFAULT_TARGET_FDR,
     window_size: int = 500,
-    adaptation_rate: float = 0.05,
+    adaptation_rate: float = 0.005,
     fit_updates: int = 700,
     cal_updates: int = 700,
     seed: int = DEFAULT_SEED,
@@ -670,7 +670,7 @@ class _NaiveACIBaseline:
         warmup_scores: np.ndarray,
         target_alpha: float = DEFAULT_TARGET_FDR,
         window_size: int = 1000,
-        gamma: float = 0.05,
+        gamma: float = 0.005,
     ) -> None:
         self.target_alpha = float(target_alpha)
         self.window_size = int(window_size)
@@ -1465,6 +1465,8 @@ def run_combined_drift_burst_experiment(
     caida: CAIDARelationships | None = None,
     mrt_2026_path: str | Path | None = None,
     target_alpha: float = DEFAULT_TARGET_FDR,
+    window_size: int = 500,
+    gamma: float = 0.005,
     drift_steps: int = 1000,
     burst_size: int = 500,
     post_benign_steps: int = 500,
@@ -1479,8 +1481,9 @@ def run_combined_drift_burst_experiment(
       - ``gaussian_4sigma``, ``static_conformal``, ``isolation_forest``, ``lof``
         fail under the real peer-regime shift;
       - ``naive_aci`` tracks the shift but collapses during the 500-attack burst;
-      - feedback-free ``quarantined_aci`` adapts via KS drift promotion without oracle
-        labels and preserves burst/probe recall;
+      - feedback-free ``quarantined_aci`` tracks moderate covariate drift via
+        strict-FIFO admission within the Tukey outer fence and isolates the
+        sustained attack burst without oracle labels;
       - ``closed_loop_quarantined_aci`` adds observable structural zero-violation admission.
     """
     caida_rel = caida or CAIDARelationships.from_file(
@@ -1579,14 +1582,16 @@ def run_combined_drift_burst_experiment(
     lof_alerts = lof.predict(all_feats) == -1
 
     q_open = QuarantinedAdaptiveConformalCalibrator(
-        target_alpha=target_alpha, window_size=1000
+        target_alpha=target_alpha, window_size=window_size, gamma=gamma
     )
-    q_open.warmup(cal_scores[-1000:].tolist())
+    q_open.warmup(cal_scores[-window_size:].tolist())
     q_closed = QuarantinedAdaptiveConformalCalibrator(
-        target_alpha=target_alpha, window_size=1000
+        target_alpha=target_alpha, window_size=window_size, gamma=gamma
     )
-    q_closed.warmup(cal_scores[-1000:].tolist())
-    naive = _NaiveACIBaseline(cal_scores, target_alpha=target_alpha, window_size=1000)
+    q_closed.warmup(cal_scores[-window_size:].tolist())
+    naive = _NaiveACIBaseline(
+        cal_scores, target_alpha=target_alpha, window_size=window_size, gamma=gamma
+    )
 
     eval_methods = (*SIX_METHODS, "closed_loop_quarantined_aci")
     buckets = ("overall", "covariate_drift", "burst_500", "post_burst_probes")

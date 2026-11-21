@@ -237,7 +237,7 @@ def make_fig1_architecture() -> Path:
         4.30,
         3.44,
         1.28,
-        "SplitMix64 Harmonic Hash\n($d=128,\\; w_i = \\frac{1}{1+i}$)\n$\\rightarrow$ Cosine Shift $d_{\\mathrm{shift}}$",
+        "SplitMix64 Harmonic Hash\n($d=128,\\; w_i = \\frac{1}{1+i}$)\n$\\rightarrow$ Chordal Shift $d_{\\mathrm{shift}}$",
         facecolor="#FFFFFF",
         edgecolor="#64748B",
         fontsize=6.1,
@@ -271,66 +271,53 @@ def make_fig1_architecture() -> Path:
     _draw_box(
         ax,
         7.25,
-        4.52,
-        1.92,
-        1.15,
-        "Clean Window\n$\\mathcal{W}_t$ ($|W|$)\nQuantile $q_t$",
+        4.35,
+        2.02,
+        1.28,
+        "Strict FIFO $\\mathcal{W}_t$\n($|W|$) & Quantile $q_t$\nTwo-Sided ACI $\\alpha_t$",
         facecolor="#FFFFFF",
         edgecolor=C_QACI_OPEN,
-        fontsize=6.1,
+        fontsize=5.25,
         fontweight="bold",
     )
     _draw_box(
         ax,
         7.25,
-        2.65,
-        1.92,
-        1.25,
-        "Upper-Tail Octile\nTukey Fence\n$F_{\\mathrm{out}}$ Branch",
+        2.10,
+        2.02,
+        1.45,
+        "Upper-Tail Octile\nTukey Fence\n$F(\\mathcal{W}_t)$ Branch",
         facecolor="#FFF7ED",
         edgecolor=C_STATIC,
-        fontsize=5.55,
+        fontsize=5.35,
         fontweight="bold",
     )
 
-    # 3 Branching blocks inside Stage 2 (clean internal padding)
+    # 2 Branching blocks inside Stage 2 (clean two-branch Tukey Q-ACI)
     _draw_box(
         ax,
-        9.62,
-        4.68,
-        2.78,
-        0.98,
-        "$S_t \\leq q_t$\nAdmit to $\\mathcal{W}_t$ & ACI step",
+        9.66,
+        3.95,
+        2.74,
+        1.65,
+        "$S_t \\leq F(\\mathcal{W}_t)$\nAdmit to Strict FIFO $\\mathcal{W}_t$\n& Two-Sided ACI Update",
         facecolor="#E0F2FE",
         edgecolor=C_QACI_OPEN,
         textcolor=C_QACI_OPEN,
-        fontsize=5.65,
+        fontsize=5.05,
         fontweight="bold",
     )
     _draw_box(
         ax,
-        9.62,
-        2.95,
-        2.78,
-        1.28,
-        "$q_t < S_t \\leq F_{\\mathrm{out}}$\nUnbiased $\\lceil\\sqrt{W}\\rceil$ Binom.\n+ KS Drift Promotion",
-        facecolor="#FEF3C7",
-        edgecolor=C_STATIC,
-        textcolor="#92400E",
-        fontsize=5.55,
-        fontweight="bold",
-    )
-    _draw_box(
-        ax,
-        9.62,
-        1.25,
-        2.78,
-        1.25,
-        "$S_t > F_{\\mathrm{out}}$\nStrict Quarantine &\n$\\alpha_t$ Freeze (0 poison)",
+        9.66,
+        1.55,
+        2.74,
+        1.65,
+        "$S_t > F(\\mathcal{W}_t)$ & Alerted\nStrict Quarantine ($\\mathcal{W}_t$ intact)\nConditional $\\alpha_t$ Freeze",
         facecolor="#FEE2E2",
         edgecolor=C_NAIVE,
         textcolor="#991B1B",
-        fontsize=5.55,
+        fontsize=5.05,
         fontweight="bold",
     )
 
@@ -353,7 +340,7 @@ def make_fig1_architecture() -> Path:
         1.65,
         2.30,
         1.55,
-        "Zero-Token\nAlertEnvelope\nBoundary\n(Dormant: nominal)",
+        "Collector Alert\nOutput Gate\n(Suppress Nominal\nChurn)",
         facecolor="#CCFBF1",
         edgecolor=C_QACI_CLOSED,
         textcolor="#065F46",
@@ -372,19 +359,18 @@ def make_fig1_architecture() -> Path:
     _draw_arrow(ax, (4.70, 2.62), (4.70, 2.36), lw=0.95)
 
     # S_t -> Stage 2 Fence
-    _draw_arrow(ax, (6.24, 1.72), (7.19, 3.20), color=C_QACI_OPEN, lw=1.15)
+    _draw_arrow(ax, (6.24, 1.72), (7.19, 2.82), color=C_QACI_OPEN, lw=1.15)
 
     # Clean Window -> Fence
-    _draw_arrow(ax, (8.21, 4.46), (8.21, 3.96), color=C_QACI_OPEN, lw=0.95)
+    _draw_arrow(ax, (8.26, 4.29), (8.26, 3.61), color=C_QACI_OPEN, lw=0.95)
 
-    # Fence -> 3 branches
-    _draw_arrow(ax, (9.23, 3.60), (9.56, 5.15), color=C_QACI_OPEN, lw=1.0)
-    _draw_arrow(ax, (9.23, 3.32), (9.56, 3.55), color=C_STATIC, lw=1.0)
-    _draw_arrow(ax, (9.23, 2.95), (9.56, 1.88), color=C_NAIVE, lw=1.0)
+    # Fence -> 2 branches
+    _draw_arrow(ax, (9.33, 3.10), (9.60, 4.75), color=C_QACI_OPEN, lw=1.05)
+    _draw_arrow(ax, (9.33, 2.55), (9.60, 2.35), color=C_NAIVE, lw=1.05)
 
     # Stage 2 -> Stage 3 BH Gate
-    _draw_arrow(ax, (12.46, 5.12), (13.12, 4.95), color=C_QACI_CLOSED, lw=1.1)
-    _draw_arrow(ax, (12.46, 1.88), (13.12, 4.60), color=C_NAIVE, lw=1.0)
+    _draw_arrow(ax, (12.46, 4.95), (13.12, 4.95), color=C_QACI_CLOSED, lw=1.1)
+    _draw_arrow(ax, (12.46, 2.38), (13.12, 4.55), color=C_NAIVE, lw=1.0)
     ax.text(
         12.78,
         5.22,
@@ -485,21 +471,35 @@ def make_fig2_multiepoch_drift(full_exp: dict[str, Any]) -> Path:
         zorder=3,
     )
 
+    y_min_q = min(
+        float(np.min(q_open_mean - q_open_ci)),
+        float(np.min(q_closed_mean - q_closed_ci)),
+        static_thr,
+    )
+    y_max_q = max(
+        float(np.max(q_open_mean + q_open_ci)),
+        float(np.max(q_closed_mean + q_closed_ci)),
+        static_thr,
+    )
+    y_span = max(0.02, y_max_q - y_min_q)
+    y_lo = y_min_q - 0.30 * y_span
+    y_hi = y_max_q + 0.42 * y_span
+
     ax_a.axvline(800, color="#6B7280", linestyle=":", linewidth=1.0, zorder=1)
     ax_a.axvline(1600, color="#6B7280", linestyle=":", linewidth=1.0, zorder=1)
-    ax_a.text(835, 0.495, "2025 Shift", fontsize=6.2, color="#374151", va="top", ha="left")
-    ax_a.text(1635, 0.575, "2026 Peer Shift", fontsize=6.2, color="#374151", va="top", ha="left")
+    ax_a.text(830, y_hi - 0.05 * y_span, "2025 Shift", fontsize=6.1, color="#374151", va="top", ha="left")
+    ax_a.text(1630, y_hi - 0.05 * y_span, "2026 Peer Shift", fontsize=6.1, color="#374151", va="top", ha="left")
 
-    ax_a.text(400, 0.318, "Epoch 0\n(2024)", ha="center", va="bottom", fontsize=6.0, color=C_MUTED)
-    ax_a.text(1200, 0.318, "Epoch 1\n(2025)", ha="center", va="bottom", fontsize=6.0, color=C_MUTED)
-    ax_a.text(2000, 0.318, "Epoch 2\n(2026)", ha="center", va="bottom", fontsize=6.0, color=C_MUTED)
+    ax_a.text(400, y_lo + 0.03 * y_span, "Epoch 0 (2024)", ha="center", va="bottom", fontsize=5.8, color=C_MUTED)
+    ax_a.text(1200, y_lo + 0.03 * y_span, "Epoch 1 (2025)", ha="center", va="bottom", fontsize=5.8, color=C_MUTED)
+    ax_a.text(2000, y_lo + 0.03 * y_span, "Epoch 2 (2026)", ha="center", va="bottom", fontsize=5.8, color=C_MUTED)
 
     ax_a.set_xlim(0, 2400)
-    ax_a.set_ylim(0.312, 0.610)
+    ax_a.set_ylim(y_lo, y_hi)
     ax_a.set_xlabel("Stream Step $t$ (800 updates / epoch)")
     ax_a.set_ylabel("Conformal Threshold $q_t$")
     ax_a.set_title("(a) Threshold Adaptation Across Real Epochs")
-    ax_a.legend(loc="upper left", fontsize=6.2, frameon=True, framealpha=0.94, edgecolor="#E5E7EB")
+    ax_a.legend(loc="upper left", fontsize=6.0, frameon=True, framealpha=0.94, edgecolor="#E5E7EB")
 
     # Panel (b): Epoch-2 grouped bars (FDR, FPR, F1)
     epoch2 = e1["per_epoch"]["epoch_2_2026_peer_regime_shift"]
@@ -529,10 +529,10 @@ def make_fig2_multiepoch_drift(full_exp: dict[str, Any]) -> Path:
             error_kw={"elinewidth": 0.9, "ecolor": "#1F2937"},
             zorder=3,
         )
-        for bar, val in zip(bars, means):
+        for bar, val, ci in zip(bars, means, ci95s):
             ax_b.text(
                 bar.get_x() + bar.get_width() / 2.0,
-                val + 0.028,
+                val + ci + 0.018,
                 f"{val:.3f}",
                 ha="center",
                 va="bottom",
@@ -540,19 +540,21 @@ def make_fig2_multiepoch_drift(full_exp: dict[str, Any]) -> Path:
                 color=C_DARK,
             )
 
+    p_fdr = float(e1["epoch2_wilcoxon_vs_static"]["aci_vs_static"]["fdr"]["p_value"])
     p_f1 = float(e1["epoch2_wilcoxon_vs_static"]["aci_vs_static"]["f1"]["p_value"])
-    p_str = f"Wilcoxon $p={p_f1:.3f}$"
-    bx1, bx2, by = -width, width, 0.568
+    bx1, bx2 = -width, 0.0
+    by = float(epoch2["static"]["fdr"]["mean"]) + float(epoch2["static"]["fdr"]["ci95"]) + 0.085
     ax_b.plot([bx1, bx1, bx2, bx2], [by - 0.015, by, by, by - 0.015], color=C_DARK, lw=0.8)
-    ax_b.text(0.0, by + 0.012, p_str, ha="center", va="bottom", fontsize=6.0, fontweight="bold")
+    ax_b.text((bx1 + bx2) / 2.0, by + 0.012, f"Wilcoxon $p={p_fdr:.3f}$", ha="center", va="bottom", fontsize=5.8, fontweight="bold")
 
-    fx1, fx2, fy = 2 - width, 2 + width, 1.008
+    fx1, fx2 = 2 - width, 2.0
+    fy = float(epoch2["aci"]["f1"]["mean"]) + float(epoch2["aci"]["f1"]["ci95"]) + 0.085
     ax_b.plot([fx1, fx1, fx2, fx2], [fy - 0.015, fy, fy, fy - 0.015], color=C_DARK, lw=0.8)
-    ax_b.text(2.0, fy + 0.012, p_str, ha="center", va="bottom", fontsize=6.0, fontweight="bold")
+    ax_b.text((fx1 + fx2) / 2.0, fy + 0.012, f"Wilcoxon $p={p_f1:.3f}$", ha="center", va="bottom", fontsize=5.8, fontweight="bold")
 
     ax_b.set_xticks(x)
     ax_b.set_xticklabels([lbl for _, lbl in metrics])
-    ax_b.set_ylim(0.0, 1.13)
+    ax_b.set_ylim(0.0, max(1.13, fy + 0.09))
     ax_b.set_ylabel("Metric Value (10-Seed Mean ± 95% CI)")
     ax_b.set_title("(b) Epoch-2 (2026 Peer Shift) Performance")
     ax_b.legend(loc="upper left", fontsize=6.2, frameon=True, framealpha=0.94, edgecolor="#E5E7EB")
@@ -652,17 +654,17 @@ def make_fig3_burst_and_combined(full_exp: dict[str, Any]) -> Path:
 
     # Panel (b): Exp 3 Combined Drift + 500-Burst Pareto scatter
     method_specs = [
-        ("closed_loop_quarantined_aci", "Q-ACI (Closed)", C_QACI_CLOSED, "D", (0.045, 1.005), "left"),
-        ("quarantined_aci", "Q-ACI (Open)", C_QACI_OPEN, "o", (0.010, 0.785), "left"),
-        ("static_conformal", "Static Conformal", C_STATIC, "^", (0.145, 0.855), "left"),
-        ("isolation_forest", "Isolation Forest", C_IFOREST, "P", (0.115, 0.565), "left"),
-        ("naive_aci", "Naive ACI", C_NAIVE, "s", (0.048, 0.145), "left"),
-        ("lof", "LOF", C_LOF, "X", (0.025, 0.055), "left"),
-        ("gaussian_4sigma", r"Gaussian $4\sigma$", C_GAUSS, "v", (0.025, -0.050), "left"),
+        ("closed_loop_quarantined_aci", "Q-ACI (Closed)", C_QACI_CLOSED, "D", (0.055, 0.990), "left"),
+        ("quarantined_aci", "Q-ACI (Open)", C_QACI_OPEN, "o", (0.055, 0.885), "left"),
+        ("static_conformal", "Static Conformal", C_STATIC, "^", (0.195, 0.775), "right"),
+        ("isolation_forest", "Isolation Forest", C_IFOREST, "P", (0.135, 0.575), "left"),
+        ("naive_aci", "Naive ACI", C_NAIVE, "s", (0.065, 0.145), "left"),
+        ("lof", "LOF", C_LOF, "X", (0.065, 0.058), "left"),
+        ("gaussian_4sigma", r"Gaussian $4\sigma$", C_GAUSS, "v", (0.065, -0.042), "left"),
     ]
 
     ax_b.axhspan(0.90, 1.07, xmin=0.0, xmax=0.25, color="#ECFDF5", alpha=0.6, zorder=0)
-    ax_b.text(0.002, 1.03, "Pareto Ideal", fontsize=6.0, color="#065F46", fontweight="bold")
+    ax_b.text(-0.005, 1.055, "Pareto Ideal", fontsize=6.0, color="#065F46", fontweight="bold")
 
     for m_key, lbl, col, marker, (tx, ty), ha_align in method_specs:
         mv = e3["methods"][m_key]
@@ -700,7 +702,7 @@ def make_fig3_burst_and_combined(full_exp: dict[str, Any]) -> Path:
         )
 
     ax_b.set_xlim(-0.015, 0.265)
-    ax_b.set_ylim(-0.10, 1.08)
+    ax_b.set_ylim(-0.10, 1.12)
     ax_b.set_xlabel("Covariate Drift False Positive Rate (Drift FPR $\\downarrow$)")
     ax_b.set_ylabel("Overall F1 Score ($\\uparrow$)")
     ax_b.set_title("(b) Exp 3: Combined Drift + Burst (10 Seeds)")
@@ -895,7 +897,7 @@ def make_fig5_real_incidents(real_inc: dict[str, Any]) -> Path:
             label="Attack Density",
             zorder=1,
         )
-        ax2.set_ylim(0.0, max(1.05, float(atk_dens.max()) * 1.25))
+        ax2.set_ylim(0.0, 1.05)
         if inc_key in ("google_mainone_2018", "rostelecom_2020"):
             ax2.set_ylabel("Attack Density", fontsize=6.8, color="#B91C1C")
         else:
@@ -980,8 +982,8 @@ def make_fig6_ablation_and_sensitivity(
         ("full_qaci_closed", "Full Q-ACI (Closed)"),
         ("full_qaci_open", "Full Q-ACI (Open)"),
         ("wo_alpha_freeze", r"w/o $\alpha_t$ Freeze"),
+        ("tukey_inner_fence_k15", "Tukey Inner ($k=1.5$)"),
         ("wo_loop_check", "w/o Loop Check"),
-        ("with_ks_drift_promotion", "w/ KS Drift Promo"),
         ("wo_caida_valley", "w/o CAIDA Valley"),
         ("wo_origin_check", "w/o Origin Check"),
         ("wo_quarantine", "w/o Quarantine"),
@@ -1043,9 +1045,9 @@ def make_fig6_ablation_and_sensitivity(
 
     # Panel (b): Hyperparameter sensitivity (normalized 4-step index)
     sweep_specs = [
-        ("window_size_fixed_alpha_0.01_gamma_0.05", "$W\\in[250, 2000]$", C_QACI_OPEN, "o"),
+        ("window_size_fixed_alpha_0.01_gamma_0.005", "$W\\in[250, 2000]$", C_QACI_OPEN, "o"),
         ("gamma_fixed_alpha_0.01_W_500", "$\\gamma\\in[0.005, 0.10]$", C_QACI_CLOSED, "s"),
-        ("target_alpha_fixed_W_500_gamma_0.05", "$\\alpha\\in[0.005, 0.05]$", C_STATIC, "^"),
+        ("target_alpha_fixed_W_500_gamma_0.005", "$\\alpha\\in[0.005, 0.05]$", C_STATIC, "^"),
     ]
     x_idx = np.arange(4)
     ax_b2 = ax_b.twinx()
@@ -1071,8 +1073,8 @@ def make_fig6_ablation_and_sensitivity(
 
     ax_b.set_xticks(x_idx)
     ax_b.set_xticklabels(["Low", "Nom-L", "Nom-H", "High"], fontsize=6.3)
-    ax_b.set_ylim(0.72, 1.02)
-    ax_b2.set_ylim(0.0, 0.34)
+    ax_b.set_ylim(0.90, 1.015)
+    ax_b2.set_ylim(0.0, 0.08)
     ax_b.set_xlabel("Sweep Level (Solid: F1, Dash: FPR)")
     ax_b.set_ylabel("Overall F1 ($\\uparrow$)")
     ax_b2.set_ylabel("Drift FPR ($\\downarrow$)", fontsize=7.0)
@@ -1172,13 +1174,9 @@ def make_fig7_routellm_and_evasion(
     ]
     per_cat = e7["per_category"]
     ov = e7["overall_metrics"]
-    tok = e7["token_savings_projection"]
-    sav_232 = float(tok["routellm_232"]["saved_tokens"]) / float(tok["routellm_232"]["ungated_projected_tokens"]) * 100.0
-    sav_120k = (
-        float(tok["continuous_2026_stream_projection"]["saved_tokens"])
-        / float(tok["continuous_2026_stream_projection"]["ungated_projected_tokens"])
-        * 100.0
-    )
+    churn = e7["churn_suppression_summary"]
+    sav_232 = float(churn["routellm_232"]["churn_suppressed_pct"])
+    sav_120k = float(churn["continuous_2026_stream"]["churn_suppressed_pct"])
 
     fig, (ax_a, ax_b) = plt.subplots(1, 2, figsize=(7.0, 2.9))
 
@@ -1219,18 +1217,18 @@ def make_fig7_routellm_and_evasion(
     callout_a = (
         f"Malicious: {ov['tp']}/{ov['tp'] + ov['fn']} Alerted (100%)\n"
         f"Benign TE: {ov['tn']}/{ov['tn'] + ov['fp']} Dormant ({ov['dormant_benign_rate']*100:.1f}%)\n"
-        f"Token Savings: {sav_232:.2f}% (232) | {sav_120k:.2f}% (115k)"
+        f"Churn Suppressed: {sav_232:.1f}% (232) | {sav_120k:.1f}% (115k)"
     )
     ax_a.text(
-        0.03,
-        0.96,
+        0.025,
+        0.965,
         callout_a,
         transform=ax_a.transAxes,
         ha="left",
         va="top",
-        fontsize=5.55,
+        fontsize=5.05,
         color=C_DARK,
-        bbox={"boxstyle": "round,pad=0.24", "fc": "#F8FAFC", "ec": "#CBD5E1", "lw": 0.75},
+        bbox={"boxstyle": "round,pad=0.22", "fc": "#F8FAFC", "ec": "#CBD5E1", "lw": 0.75},
         zorder=5,
     )
 
@@ -1242,7 +1240,7 @@ def make_fig7_routellm_and_evasion(
 
     ax_a.set_xticks(x)
     ax_a.set_xticklabels([lbl for _, lbl, _ in cats], fontsize=6.3)
-    ax_a.set_ylim(0.14, 1.13)
+    ax_a.set_ylim(0.14, 1.24)
     ax_a.set_ylabel("Non-Conformity Score $S_t$ (Min–Mean–Max)")
     ax_a.set_title("(a) RouteLLM-232 Score Profile & Gating")
 
@@ -1313,10 +1311,12 @@ def make_fig7_routellm_and_evasion(
         zorder=2,
     )
 
+    delta_auprc = float(atk_a_with["qaci_auprc"]["mean"]) - float(atk_a_wo["qaci_auprc"]["mean"])
+    atk_b_rec = float(atk_b["qaci_recall"]["mean"]) * 100.0
     ax_b.text(
         0.97,
         0.96,
-        "Evasion Limit:\n$d_{\\mathrm{shift}}$ +0.210 AUPRC (Atk A);\nAtk B valid-path mimic (0% rec.)",
+        f"Evasion Limit:\n$d_{{\\mathrm{{shift}}}}$ +{delta_auprc:.3f} AUPRC (Atk A);\nAtk B valid-path mimic ({atk_b_rec:.1f}% rec.)",
         transform=ax_b.transAxes,
         ha="right",
         va="top",

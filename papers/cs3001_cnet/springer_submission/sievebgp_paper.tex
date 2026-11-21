@@ -44,7 +44,7 @@
 
 \affil[1]{\orgdiv{Department of Data Science, School of Computing}, \orgname{National University of Computer and Emerging Sciences (FAST-NUCES)}, \orgaddress{\city{Islamabad}, \country{Pakistan}}}
 
-\abstract{Online anomaly detectors for Border Gateway Protocol (BGP) telemetry face a persistent calibration conflict. Static thresholds generate growing false-alarm rates as peering relationships and traffic engineering shift over time, whereas standard Adaptive Conformal Inference (ACI) admits sustained hijack or route-leak bursts into its sliding reference window, raising its own threshold until active attacks go undetected. We present SieveBGP, an online BGP anomaly gate that combines zero-training SplitMix64 path hashing and strict zero-valley CAIDA Gao--Rexford validation with Quarantined Adaptive Conformal Inference (Q-ACI). Q-ACI isolates extreme bursts via an upper-tail octile Tukey fence, enforces a one-sided anomaly-gating error ceiling with censoring-aware tail-rank preservation to prevent window self-truncation, and supports storm-suspended Kolmogorov--Smirnov drift promotion alongside deterministic verifier feedback. Across ten-seed benchmarks built from RIPE RIS rrc00 binary dumps and contemporaneous CAIDA graphs, SieveBGP reaches 0.997 F1 under 500-update attack bursts and 0.911 open-loop (0.968 with KS promotion, 0.988 closed-loop) F1 under combined drift and bursts (Wilcoxon p = 0.00195), outperforming static conformal gating (0.796) and naive ACI (0.103). On four recorded RIPE RIS incidents from 2018 to 2020, SieveBGP leads all baselines in F1 on Route 53 (2018) and Google/MainOne (2018, 100\% recall) while sustaining 25.5-fold to 49.7-fold higher recall than naive ACI during the Verizon (2019) and Rostelecom (2020) routing storms. Running at 16,015 updates/s on one CPU core, it suppresses 98.77\% of unfiltered live churn.}
+\abstract{Online anomaly detectors for Border Gateway Protocol (BGP) telemetry face a persistent calibration conflict. Static thresholds generate growing false-alarm rates as peering relationships and traffic engineering shift over time, whereas standard Adaptive Conformal Inference (ACI) admits sustained hijack or route-leak bursts into its sliding reference window, raising its own threshold until active attacks go undetected. We present SieveBGP, an online BGP anomaly gate that combines zero-training SplitMix64 path hashing and strict zero-valley CAIDA Gao--Rexford validation with Quarantined Adaptive Conformal Inference (Q-ACI). Q-ACI introduces no extra tuning constants beyond standard ACI: it preserves a strict finite-horizon sliding window with standard two-sided adaptation, isolates extreme anomalies beyond an upper-tail octile Tukey outer fence with conditional adaptation freezing, and admits moderate routing shifts cleanly so both upward and downward drift remain trackable. Across ten-seed benchmarks built from RIPE RIS rrc00 binary dumps and contemporaneous CAIDA graphs, open-loop SieveBGP reaches 0.946 F1 under multi-epoch peer shift (cutting static false positives by 88\%) and 0.987 F1 (0.988 closed-loop) under combined covariate drift and 500-update attack bursts (Wilcoxon p = 0.00195), compared to 0.796 for static conformal gating and 0.069 for naive ACI. On four recorded RIPE RIS incidents from 2018 to 2020, SieveBGP detects Route 53 (2018) and Google/MainOne (2018) with 100\% recall at zero-second latency while sustaining 17.2-fold to 31.6-fold higher recall than naive ACI during the Verizon (2019) and Rostelecom (2020) storms. Profiling yields 17,697 updates/s end-to-end (9,412 updates/s full-stream replay) on one CPU core, suppressing 95.98\% of unfiltered live routing churn.}
 
 \keywords{BGP anomaly detection, Adaptive conformal inference, Calibration quarantine, Routing drift, Internet measurement}
 
@@ -54,18 +54,18 @@
 
 The Border Gateway Protocol (BGP-4)~\cite{rfc4271} coordinates global inter-domain reachability without cryptographic verification of prefix origin or Autonomous System (AS) path validity. Resource Public Key Infrastructure (RPKI)~\cite{rfc6480,rfc6810,rfc6811} mitigates origin hijacks where deployed, yet IPv4 Route Origin Authorization coverage stood near 56\% in July 2025 and Autonomous System Provider Authorization (ASPA) adoption for route-leak prevention remains sparse~\cite{hakimi2025comcomap}. Prefix hijacks and valley-free route leaks~\cite{rfc7908} therefore continue to propagate across collector feeds within seconds.
 
-Statistical and machine-learning detectors built on live route collectors such as RIPE RIS~\cite{rfc6396} suffer from two limitations. First, neural models that learn AS embeddings over global routing graphs or large language encoders~\cite{beam2024usenix,zhao2025bgpshield,wang2026largescale,wu2026thales} require substantial offline training and typically rely on static decision thresholds (such as $\mu + 4\sigma$ cutoffs or fixed validation quantiles). As networks add peers, change transit providers, and rebalance traffic, static thresholds accumulate steady false-positive inflation.
+Statistical and machine-learning detectors built on live route collectors such as RIPE RIS~\cite{rfc6396} suffer from two limitations. First, neural models that learn AS embeddings over global routing graphs or language encoders~\cite{beam2024usenix,zhao2025bgpshield,wang2026largescale,wu2026thales} require substantial offline training and typically rely on static decision thresholds (such as $\mu + 4\sigma$ cutoffs or fixed validation quantiles). As networks add peers, change transit providers, and rebalance traffic, static thresholds accumulate steady false-positive inflation.
 
-Second, replacing static thresholds with online Adaptive Conformal Inference (ACI)~\cite{gibbs2021adaptive} introduces an opposing failure mode, which we call \emph{calibration-window poisoning}. Sliding-window ACI tracks gradual benign drift well, but during a sustained attack where a hijacker or misconfigured network emits hundreds or tens of thousands of anomalous announcements over several minutes, naive ACI appends those unverified attack scores into its own reference window. Its empirical quantile climbs into the attack score range, blinding the detector to the remainder of the incident. On real RIPE RIS streams, a 500-update burst reduces naive ACI recall below 5\%, and during the April 2020 Rostelecom hijack storm its recall falls to 1.29\%.
+Second, replacing static thresholds with online Adaptive Conformal Inference (ACI)~\cite{gibbs2021adaptive} introduces an opposing failure mode, which we call \emph{calibration-window poisoning}. Sliding-window ACI tracks gradual benign drift well, but during a sustained attack where a hijacker or misconfigured network emits hundreds or tens of thousands of anomalous announcements over several minutes, naive ACI appends those unverified attack scores into its own reference window. Its empirical quantile climbs into the attack score range, blinding the detector to the remainder of the incident. On real RIPE RIS streams, a 500-update burst reduces naive ACI recall to 3.4\%, and during the April 2020 Rostelecom hijack storm its recall drops to 1.18\%.
 
-This trade-off directly affects automated incident-response pipelines that pair a statistical pre-gate with large language model (LLM) triage and network verification tools such as Batfish~\cite{brown2023batfish}. Feeding unfiltered collector churn into an LLM verifier is too costly, a drifting static gate wastes compute on benign traffic engineering, and a burst-poisoned adaptive gate drops real outages.
+This calibration conflict directly affects network operations centers (NOCs) and automated routing mitigation pipelines. Unfiltered BGP collector feeds generate severe operator alert fatigue, a drifting static gate floods triage queues during benign traffic engineering, and a burst-poisoned adaptive gate silently drops active outages.
 
 We present SieveBGP, a deterministic, zero-training gating engine for non-stationary BGP update streams. SieveBGP pairs SplitMix64 feature hashing~\cite{steele2014fast,weinberger2009feature} and strict CAIDA Gao--Rexford relational invariants~\cite{gao2001bgp,luckie2013asrel} with Quarantined Adaptive Conformal Inference (Q-ACI). Our main contributions are:
 
 \begin{itemize}
-    \item We formalize calibration-window poisoning in sliding-window ACI, showing that recall collapses once burst length reaches $\lceil \alpha W \rceil$ (Proposition~\ref{prop:poisoning}), and derive the verifier-noise threshold $\eta_{\mathrm{crit}} = \alpha W / N_{\mathrm{burst}}$ for closed-loop feedback (Proposition~\ref{prop:qaci}).
-    \item We construct a zero-training $O(L)$ AS-path representation using SplitMix64 Rademacher hashing with parameter-free harmonic positional weighting ($w_i = 1/(1+i)$) and equal-energy CAIDA edge subspaces, combined with a strict zero-valley Gao--Rexford state machine and scale-invariant $\ell_2$-RMS non-conformity score.
-    \item We design Q-ACI without hand-tuned outlier constants by combining an upper-tail octile Tukey fence (handling zero-inflated BGP score distributions), a one-sided anomaly-gating ceiling ($\alpha_t \le \alpha$) with censoring-aware tail-rank preservation ($k_{\mathrm{tail}} = \lceil\alpha W\rceil$) to stop window self-truncation, and a storm-suspended $\lceil\sqrt{W}\rceil$-step exact binomial and two-sample Kolmogorov--Smirnov drift test governed solely by $\alpha$.
+    \item We formalize calibration-window poisoning in sliding-window ACI, showing that empirical $p$-values exceed $\alpha$ once $\lceil \alpha W \rceil$ burst updates enter the window (Proposition~\ref{prop:poisoning}), and derive the expected verifier-noise threshold $\eta_{\mathrm{crit}} = \alpha W / N_{\mathrm{burst}}$ for closed-loop feedback (Proposition~\ref{prop:qaci}).
+    \item We construct a zero-training $O(L)$ AS-path representation using SplitMix64 Rademacher hashing with harmonic positional weighting ($w_i = 1/(1+i)$) and equal-energy CAIDA edge subspaces, combined with a strict zero-valley Gao--Rexford state machine and scale-invariant $\ell_2$-RMS non-conformity score.
+    \item We design a two-branch Q-ACI gate that introduces no extra tuning constants beyond standard ACI and Tukey's outer fence: scores inside the upper-tail octile Tukey fence enter a strict finite-$W$ FIFO window under standard two-sided Gibbs--Cand{\`e}s adaptation (preserving both upward and downward drift tracking), while extreme anomalies beyond the fence are strictly quarantined with conditional $\alpha_t$ freezing.
     \item We evaluate SieveBGP across ten-seed drift and burst benchmarks, a contiguous six-year (2021--2026) RIPE RIS rrc00 and CAIDA archive, a 120,000-update live stream, four historical RIPE RIS incidents (Route 53 2018, Google/MainOne 2018, Verizon/Cloudflare 2019, and Rostelecom 2020), a synthetic RouteLLM-232 taxonomy corpus, a nine-variant ablation, and valley-free evasion stress tests.
 \end{itemize}
 
@@ -87,11 +87,11 @@ Data-driven BGP detectors learn routing behavior from topology graphs and update
 
 Other recent neural and feature-based detectors target scale and noise reduction. Wang et al.~\cite{wang2026largescale} train a Graph Attention Autoencoder (GAAE) over large-scale routing snapshots, Latif-Mart{\'\i}nez et al.~\cite{latif2025topology} incorporate topology-aware path features for hijack detection, and Wu et al. investigate cross-plane correlation in THALES~\cite{wu2026thales} and graph-based detection in GLBAD~\cite{wu2025glbad}. In parallel, Hakimi and Reed~\cite{hakimi2025feature} analyze compact BGP feature subsets, Scott et al.~\cite{scott2025group} examine group-level anomaly indicators, and Verma et al.~\cite{verma2025duplicate} evaluate duplicate update filtering under churn.
 
-Two 2026 systems examine uncertainty and LLM triage directly. CloudTrie~\cite{wu2026cloudtrie} pairs an online prefix trie with spatio-temporal cloud-drop uncertainty scoring to measure ambiguity during prefix hijacks without offline graph retraining. RouteLLM~\cite{routellm2026} mines 232 historical incidents from thirteen operator mailing lists and uses LLMs to boost incident classification. Across these systems, however, anomaly cutoffs remain static quantiles, parametric thresholds, or classifier probabilities without protection against calibration-window poisoning during sustained storms.
+Two 2026 systems examine uncertainty and incident mining directly. CloudTrie~\cite{wu2026cloudtrie} pairs an online prefix trie with spatio-temporal cloud-drop uncertainty scoring to measure ambiguity during prefix hijacks without offline graph retraining. RouteLLM~\cite{routellm2026} mines 232 historical incidents from thirteen operator mailing lists and applies language models for offline incident classification. Across these systems, however, anomaly cutoffs remain static quantiles, parametric thresholds, or classifier probabilities without protection against calibration-window poisoning during sustained storms.
 
 \subsection{Conformal Inference Under Shift and Outlier Testing}
 
-Conformal prediction~\cite{angelopoulos2021gentle} converts arbitrary non-conformity scores into finite-sample valid $p$-values under exchangeability. Bates et al.~\cite{bates2023conformal} developed conformal $p$-values for outlier testing and established conditions under which Benjamini--Hochberg (BH)~\cite{benjamini1995fdr} selection controls the false discovery rate (FDR) against a clean calibration set.
+Conformal prediction~\cite{angelopoulos2021gentle} converts arbitrary non-conformity scores into finite-sample valid $p$-values under exchangeability. Bates et al.~\cite{bates2023conformal} developed conformal $p$-values for outlier testing and proved that Benjamini--Hochberg (BH)~\cite{benjamini1995fdr} selection over a shared i.i.d.\ calibration set satisfies positive regression dependence on a subset (PRDS), controlling the false discovery rate (FDR).
 
 For non-exchangeable streams, Barber et al.~\cite{barber2023conformal} analyzed weighted conformal prediction under distribution shift, and Gibbs and Cand{\`e}s~\cite{gibbs2021adaptive,gibbs2024conformal} proposed Adaptive Conformal Inference (ACI), which adjusts the effective error level $\alpha_t$ online to maintain long-run marginal coverage under arbitrary shift. Yuan et al.~\cite{yuan2026conformal} applied conformal uncertainty quantification to non-stationary industrial reliability monitoring. Standard ACI assumes incoming observations reflect evolving baseline behavior rather than adversarial bursts; in BGP telemetry, unguarded attack bursts contaminate the sliding window directly. SieveBGP closes this gap by coupling deterministic feature hashing~\cite{weinberger2009feature,steele2014fast} and CAIDA invariants with quarantined conformal calibration.
 
@@ -108,9 +108,9 @@ BEAM~\cite{beam2024usenix} & Graph-trained AS embeddings & Static distance cutof
 BGPShield~\cite{zhao2025bgpshield} & Offline contrastive LLM encoder & Fixed deviation cutoff & Fast ($\sim$1\,s) unseen-AS encoding & Offline LLM training; static online threshold \\
 GAAE~\cite{wang2026largescale} & Graph attention autoencoder & Reconstruction threshold & Strong accuracy on graph snapshots & Neural training cost; vulnerable to drift \\
 CloudTrie~\cite{wu2026cloudtrie} & Online trie + cloud-drop UQ & Probabilistic cloud score & Online uncertainty scoring on hijacks & No adaptive conformal drift/burst split \\
-RouteLLM~\cite{routellm2026} & LLM mining + triage & LLM prompt classification & Mined 232 incidents; high triage recall & High LLM token cost without pre-gate \\
+RouteLLM~\cite{routellm2026} & LLM mining + classification & Prompt classification & Mined 232 incidents; high offline recall & Offline classification; no online calibration \\
 ACI~\cite{gibbs2021adaptive,gibbs2024conformal} & Online conformal control & Adaptive $\alpha_t$ feedback & Long-run coverage under smooth shift & Window poisoning under attack bursts \\
-SieveBGP (Ours) & SplitMix64 hash + CAIDA + Q-ACI & Quarantined ACI + Tail-Guard + BH & Zero training, 16.0k ups/s, drift/burst safe & Limited on valley-free 1-hop detours \\
+SieveBGP (Ours) & SplitMix64 hash + CAIDA + Q-ACI & Two-branch Tukey Q-ACI + BH & Zero training, 17.7k ups/s, drift/burst safe & Limited on valley-free 1-hop detours \\
 \botrule
 \end{tabular*}
 \end{table*}
@@ -121,7 +121,7 @@ SieveBGP (Ours) & SplitMix64 hash + CAIDA + Q-ACI & Quarantined ACI + Tail-Guard
 
 Let $\{u_t\}_{t=1}^{T}$ be a stream of BGP-4 updates decoded from RFC~6396 MRT binary records~\cite{rfc6396}. Each announcement $u_t = (\tau_t, p_t^{\mathrm{pfx}}, \mathbf{a}_t, o_t, \nu_t)$ specifies a timestamp $\tau_t$, IP prefix $p_t^{\mathrm{pfx}}$, 4-byte-capable AS\_PATH $\mathbf{a}_t = (a_{t,1}, \dots, a_{t,L_t})$~\cite{rfc6793}, origin AS $o_t$, and collector peer $\nu_t$. Withdrawals carry no path and bypass alerting ($p_t = 1$). Let $G = (V, E, \rho)$ denote a contemporaneous CAIDA directed AS-relationship graph~\cite{luckie2013asrel}, where $\rho(u,v) \in \{\text{c2p}, \text{p2p}, \text{p2c}, \text{unk}\}$ labels customer-to-provider, peer-to-peer, provider-to-customer, or unobserved edges.
 
-We seek an online gating rule $g_t(u_t) \in \{0, 1\}$ that executes in $O(L_t)$ time without offline model training, limits false alarms under multi-year routing drift, maintains recall during sustained attack bursts, and emits a structured \texttt{AlertEnvelope} object only when $g_t(u_t) = 1$ so downstream LLM/Batfish triage~\cite{brown2023batfish} remains dormant ($0$ tokens) on nominal traffic.
+We seek an online gating rule $g_t(u_t) \in \{0, 1\}$ that executes in $O(L_t)$ time without offline model training, limits false alarms under multi-year routing drift, maintains recall during sustained attack bursts, and emits an alert record only when $g_t(u_t) = 1$ so nominal routing churn is suppressed before downstream operator or automated triage.
 
 Given a non-conformity score $S_t \in [0, 1]$ and a clean calibration window $\mathcal{W}_t$ of size $W$, the empirical conformal $p$-value~\cite{bates2023conformal} is
 \begin{equation}\label{eq:pval}
@@ -130,11 +130,11 @@ p_t = \frac{1 + \left|\{s \in \mathcal{W}_t : s \ge S_t\}\right|}{|\mathcal{W}_t
 Standard ACI~\cite{gibbs2021adaptive} updates $\alpha_{t+1} = \mathrm{clip}(\alpha_t + \gamma(\alpha - \mathrm{err}_t), \alpha_{\min}, \alpha_{\max})$ where $\mathrm{err}_t = \mathbb{I}[p_t \le \alpha_{\mathrm{eff},t}]$ and appends $S_t$ to $\mathcal{W}_t$. During prolonged routing incidents, admitting $S_t$ unguarded breaks recall.
 
 \begin{proposition}[Burst Poisoning of Naive Sliding-Window ACI]\label{prop:poisoning}
-Let $\mathcal{W}_0$ contain $W$ benign scores bounded above by $s_{\max}^{\mathrm{ben}}$, and suppose a contiguous attack burst of length $B$ arrives with scores $S_t \in [s_{\min}^{\mathrm{atk}}, s_{\max}^{\mathrm{atk}}]$ satisfying $s_{\min}^{\mathrm{atk}} > s_{\max}^{\mathrm{ben}}$. Under naive sliding-window ACI with target error rate $\alpha \in (0, 1)$ and step size $\gamma > 0$, once $k \ge \lceil \alpha W \rceil$ burst updates enter $\mathcal{W}_t$, every subsequent attack score $S_t \le s_{\min}^{\mathrm{atk}}$ satisfies $p_t > \alpha$. Moreover, for $\alpha_{\mathrm{eff},t} \le \alpha$, the $(1-\alpha_{\mathrm{eff},t})$ quantile satisfies $q_t \ge s_{\min}^{\mathrm{atk}}$, blinding the detector to the remaining burst and to post-burst probes in $[s_{\max}^{\mathrm{ben}}, s_{\min}^{\mathrm{atk}}]$.
+Let $\mathcal{W}_0$ contain $W$ benign scores bounded above by $s_{\max}^{\mathrm{ben}}$, and suppose a contiguous attack burst of length $B$ arrives with scores $S_t \in [s_{\min}^{\mathrm{atk}}, s_{\max}^{\mathrm{atk}}]$ satisfying $s_{\min}^{\mathrm{atk}} > s_{\max}^{\mathrm{ben}}$. Under naive sliding-window ACI with target error rate $\alpha \in (0, 1)$ and step size $\gamma > 0$, once $k \ge \lceil \alpha W \rceil$ burst updates enter $\mathcal{W}_t$, every subsequent update with score $S_t \le s_{(W-k+1)}$ (in particular, any score at the burst floor $s_{\min}^{\mathrm{atk}}$ or any post-burst probe in $(s_{\max}^{\mathrm{ben}}, s_{\min}^{\mathrm{atk}}]$) satisfies $p_t > \alpha$. Moreover, each opening alert incurs $\mathrm{err}_t = 1 > \alpha$, driving $\alpha_t$ downward and suppressing alerts for every score below the $(W - k + 1)$-th order statistic of $\mathcal{W}_t$.
 \end{proposition}
 
 \begin{proof}
-Since every burst score exceeds $s_{\max}^{\mathrm{ben}}$, the $k$ admitted burst scores occupy the $k$ largest order statistics of $\mathcal{W}_t$. Any subsequent update with $S_t = s_{\min}^{\mathrm{atk}}$ has at least $k$ window entries satisfying $s \ge S_t$, giving $p_t \ge (1+k)/(W+1)$. For $k \ge \lceil \alpha W \rceil$ and $\alpha < 1$, $(1 + \alpha W)/(W+1) > \alpha$. Each alert during the opening burst also incurs $\mathrm{err}_t = 1 > \alpha$, decreasing $\alpha_t$ monotonically via $\alpha_{t+1} = \alpha_t + \gamma(\alpha - 1) < \alpha_t$ and keeping $\alpha_{\mathrm{eff},t} \le \alpha$. Thus $q_t = \mathrm{Quantile}_{1-\alpha_{\mathrm{eff},t}}(\mathcal{W}_t)$ shifts into $[s_{\min}^{\mathrm{atk}}, s_{\max}^{\mathrm{atk}}]$ after roughly $\alpha W$ updates (only 10 updates at $\alpha = 0.01, W = 1000$).
+Since every burst score exceeds $s_{\max}^{\mathrm{ben}}$, the $k$ admitted burst scores occupy the $k$ largest order statistics $s_{(W-k+1)} \le \dots \le s_{(W)}$ of $\mathcal{W}_t$, with $s_{(W-k+1)} \ge s_{\min}^{\mathrm{atk}}$. Any subsequent update with $S_t \le s_{(W-k+1)}$ has at least $k$ window entries satisfying $s \ge S_t$, yielding $p_t \ge (1+k)/(W+1)$. When $k \ge \lceil \alpha W \rceil$ and $\alpha < 1$, $(1 + \alpha W)/(W+1) > \alpha$. Simultaneously, each preceding alert decreased $\alpha_t$ via $\alpha_{t+1} = \alpha_t + \gamma(\alpha - 1) < \alpha_t$, so $\alpha_{\mathrm{eff},t} \le \alpha < p_t$ and $\mathrm{err}_t = 0$. Recall therefore collapses after only $\lceil \alpha W \rceil$ updates (10 updates at $\alpha = 0.01, W = 1000$).
 \end{proof}
 
 \subsection{Architecture and Design Rationale}\label{sec:arch}
@@ -144,14 +144,14 @@ Figure~\ref{fig:arch} outlines the three stages of SieveBGP. An earlier design i
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{figures/fig1_architecture.pdf}
-\caption{End-to-end architecture of SieveBGP. Live RFC~6396 MRT updates and contemporaneous CAIDA \texttt{as-rel2} graphs feed deterministic SplitMix64 harmonic hashing and strict zero-valley Gao--Rexford scoring (Stage~1), Quarantined ACI with upper-tail octile Tukey fencing and unbiased Binomial+KS drift promotion (Stage~2), and optional batch Benjamini--Hochberg gating across the zero-token \texttt{AlertEnvelope} interface (Stage~3).}\label{fig:arch}
+\caption{End-to-end architecture of SieveBGP. Live RFC~6396 MRT updates and contemporaneous CAIDA \texttt{as-rel2} graphs feed deterministic SplitMix64 harmonic hashing and strict zero-valley Gao--Rexford scoring (Stage~1), two-branch Quarantined ACI with upper-tail octile Tukey fencing and strict finite-$W$ FIFO windowing (Stage~2), and optional batch Benjamini--Hochberg gating at the collector alert output (Stage~3).}\label{fig:arch}
 \end{figure*}
 
 \subsection{Deterministic Structural-Behavioral Path Representation}\label{sec:embed}
 
 SieveBGP maps each announcement to a deterministic feature-hashing vector $\mathbf{e}_t \in \mathbb{S}^{d-1}$ ($d = 128$) via Johnson--Lindenstrauss Rademacher projection~\cite{weinberger2009feature} seeded by SplitMix64~\cite{steele2014fast}. Every discrete token $\kappa$ hashes deterministically to a unit-norm vector $\mathbf{h}(\kappa) \in \{-d^{-1/2}, +d^{-1/2}\}^d$.
 
-To avoid tuned mixing weights, every subspace enters at equal unit energy on $\mathbb{S}^{d-1}$. Consecutive AS-path prepends in $\mathbf{a}_t$ are collapsed into the unique forwarding spine $\tilde{\mathbf{a}}_t = (\tilde{a}_1, \dots, \tilde{a}_m)$, making the representation invariant to traffic-engineering prepending. Each AS $a$ receives an identity hash $\mathbf{u}_{\mathrm{id}}(a)$ and a CAIDA structural profile hash $\mathbf{u}_{\mathrm{struct}}(a)$ encoding its topological tier and logarithmic provider, customer, and peer degrees, where tier follows the CAIDA topological partition~\cite{luckie2013asrel}:
+To avoid tuned mixing weights, every subspace enters at equal unit energy on $\mathbb{S}^{d-1}$. Consecutive AS-path prepends in $\mathbf{a}_t$ are collapsed into the unique forwarding spine $\tilde{\mathbf{a}}_t = (\tilde{a}_1, \dots, \tilde{a}_m)$, making the representation invariant to traffic-engineering prepending. Each AS $a$ receives an identity hash $\mathbf{u}_{\mathrm{id}}(a)$ and a coarse CAIDA structural profile hash $\mathbf{u}_{\mathrm{struct}}(a)$ encoding its topological tier and logarithmic provider, customer, and peer degrees ($\lfloor\log_2(\mathrm{deg}+1)\rfloor$), where tier is partitioned directly from CAIDA relationship counts~\cite{luckie2013asrel}:
 \begin{equation}\label{eq:tier}
 \mathrm{tier}(a) = \begin{cases}
 \text{stub}, & \mathrm{cust}(a) = 0, \\
@@ -159,7 +159,7 @@ To avoid tuned mixing weights, every subspace enters at equal unit energy on $\m
 \text{transit}, & \mathrm{cust}(a) > 0,\; \mathrm{prov}(a) > 0.
 \end{cases}
 \end{equation}
-The per-AS vector is $\mathbf{v}(a) = (\mathbf{u}_{\mathrm{id}}(a) + \mathbf{u}_{\mathrm{struct}}(a)) / \|\mathbf{u}_{\mathrm{id}}(a) + \mathbf{u}_{\mathrm{struct}}(a)\|_2$ (or $\mathbf{u}_{\mathrm{id}}(a)$ when $G$ is absent). We aggregate the spine outward from the origin ($i=0$) using parameter-free harmonic weights $w_i = 1/(1+i)$, normalized to $\sum_{i=0}^{m-1} \tilde{w}_i = 1$:
+The per-AS vector is $\mathbf{v}(a) = (\mathbf{u}_{\mathrm{id}}(a) + \mathbf{u}_{\mathrm{struct}}(a)) / \|\mathbf{u}_{\mathrm{id}}(a) + \mathbf{u}_{\mathrm{struct}}(a)\|_2$ (or $\mathbf{u}_{\mathrm{id}}(a)$ when $G$ is absent). We aggregate the spine outward from the origin ($i=0$) using harmonic weights $w_i = 1/(1+i)$, normalized to $\sum_{i=0}^{m-1} \tilde{w}_i = 1$:
 \begin{equation}\label{eq:path_vec}
 \mathbf{u}_{\mathrm{path}}(\tilde{\mathbf{a}}_t) = \frac{\sum_{i=0}^{m-1} \tilde{w}_i \, \mathbf{v}(\tilde{a}_{m-i})}{\left\|\sum_{i=0}^{m-1} \tilde{w}_i \, \mathbf{v}(\tilde{a}_{m-i})\right\|_2}.
 \end{equation}
@@ -186,88 +186,67 @@ S_t = \sqrt{\frac{1}{m_{\mathrm{act}}} \sum_{c \in \mathcal{C}_{\mathrm{act}}} c
 \end{equation}
 Dividing by $m_{\mathrm{act}}$ eliminates arbitrary feature weights and preserves $[0, 1]$ scaling across component ablations.
 
-\subsection{Quarantined Adaptive Conformal Inference (Q-ACI)}\label{sec:qaci}
+\subsection{Two-Branch Quarantined ACI (Q-ACI)}\label{sec:qaci}
 
-Q-ACI uses only the user error target $\alpha$, the ACI step size $\gamma$, the clean window length $W$, and two standard nonparametric criteria.
+Q-ACI requires only the standard Gibbs--Cand{\`e}s ACI parameters (target error rate $\alpha$, adaptation step $\gamma = 0.005 = \alpha/2$ so a single exceedance adjusts $\alpha_t$ smoothly rather than collapsing to $\alpha_{\min}$, and finite FIFO window size $W$) together with Tukey's canonical outer fence~\cite{tukey1977eda}.
 
-\paragraph{Decision rule and one-sided error ceiling.}
-Given $\mathcal{W}_t$ of length $N_t = |\mathcal{W}_t|$ and adaptive level $\alpha_t$, we compute $p_t$ via Eq.~\eqref{eq:pval} and $\alpha_{\mathrm{eff},t} = \max(\alpha_t, \min(\alpha, 1/(N_t + 1)))$. An alert fires iff $p_t \le \alpha_{\mathrm{eff},t}$, setting $\mathrm{err}_t = \mathbb{I}[p_t \le \alpha_{\mathrm{eff},t}]$. In anomaly gating~\cite{bates2023conformal}, $\alpha$ defines the user's maximum nominal false-alarm budget; allowing $\alpha_t$ to drift above $\alpha$ during calm intervals voluntarily inflates false alarms. Q-ACI therefore enforces the one-sided bound $\alpha_t \in [\alpha_{\min}, \alpha]$ (rather than $\alpha_{\max} = 0.5$), preventing upward ratcheting during stationary traffic.
+\paragraph{Decision rule and upper-tail octile Tukey fence.}
+Given $\mathcal{W}_t$ of length $N_t = |\mathcal{W}_t|$ and adaptive level $\alpha_t \in [\alpha_{\min}, \alpha_{\max}]$ ($\alpha_{\min} = 10^{-4}, \alpha_{\max} = 0.5$), we compute $p_t$ via Eq.~\eqref{eq:pval} and $\alpha_{\mathrm{eff},t} = \max(\alpha_t, \min(\alpha, 1/(N_t + 1)))$. An alert fires iff $p_t \le \alpha_{\mathrm{eff},t}$, setting $\mathrm{err}_t = \mathbb{I}[p_t \le \alpha_{\mathrm{eff},t}]$, with current threshold $q_t = \mathrm{Quantile}_{1-\alpha_{\mathrm{eff},t}}(\mathcal{W}_t)$.
 
-\paragraph{Censoring-aware tail-rank preservation.}
-Quarantining alerted upper-tail scores ($S_t > q_t$) creates right-censoring on $\mathcal{W}_t$: over $W$ steps, blind FIFO eviction replaces the original upper $\alpha$-tail of $\mathcal{W}_t$ with lower body scores, shrinking $q_t$ downward and inflating false alarms. Q-ACI prevents self-truncation without extra parameters by protecting the top $k_{\mathrm{tail}} = \lceil \alpha W \rceil$ order statistics of $\mathcal{W}_t$: nominal body updates ($S_t$ below the $k_{\mathrm{tail}}$-th largest score) evict only the oldest body entry rather than displacing preserved upper-tail ranks.
-
-\paragraph{Upper-tail octile Tukey fence.}
-Standard outlier isolation relies on Tukey's outer fence $Q_{0.75} + 3.0 \cdot \mathrm{IQR}$~\cite{tukey1977eda}. On real BGP streams, however, repeated exact-match paths create a point mass at $S_t \approx 0$ that pulls $Q_{0.25} \to 0$, inflating $\mathrm{IQR} = Q_{0.75} - Q_{0.25}$ so $Q_{0.75} + 3\cdot\mathrm{IQR}$ exceeds $1.0$ and admits genuine attacks ($S_t \approx 0.60$) inside the fence. Because the upper octile span $Q_{0.875} - Q_{0.75}$ equals $\frac{1}{4}\mathrm{IQR}$ for a Uniform distribution while ignoring lower-tail zeros, we define the upper-tail spread and outer fence as
+Classical outlier isolation uses Tukey's outer fence $Q_{0.75} + 3.0 \cdot \mathrm{IQR}$~\cite{tukey1977eda}. On real BGP streams, however, repeated exact-match paths create a point mass at $S_t \approx 0$ that pulls $Q_{0.25} \to 0$, inflating $\mathrm{IQR} = Q_{0.75} - Q_{0.25}$ above $1.0$ and allowing genuine attacks ($S_t \approx 0.60$) inside the fence. Because the upper octile span $Q_{0.875} - Q_{0.75}$ equals $\frac{1}{4}\mathrm{IQR}$ for a Uniform distribution while ignoring lower-tail zeros, we define the upper-tail spread and quarantine boundary as
 \begin{equation}\label{eq:tukey}
 \begin{aligned}
 s_{\mathrm{up}}(\mathcal{W}_t) &= \min(Q_{0.75}{-}Q_{0.25},\, 4(Q_{0.875}{-}Q_{0.75})), \\
-F_{\mathrm{out}}(\mathcal{W}_t) &= \max(q_{1-\alpha}(\mathcal{W}_t),\, Q_{0.75} + 3 s_{\mathrm{up}}(\mathcal{W}_t)).
+F_{\mathrm{out}}(\mathcal{W}_t) &= \max(q_t,\, q_{1-\alpha},\, Q_{0.75} + k\,s_{\mathrm{up}}),
 \end{aligned}
 \end{equation}
-Each score $S_t$ enters one of three branches:
-\begin{enumerate}
-    \item \emph{Nominal admission} ($\mathrm{err}_t = 0$): admit $S_t$ into $\mathcal{W}_t$ via tail-guarded eviction and update $\alpha_{t+1} = \mathrm{clip}(\alpha_t + \gamma\alpha, \alpha_{\min}, \alpha)$.
-    \item \emph{Strict quarantine} ($\mathrm{err}_t = 1$ and $S_t > F_{\mathrm{out}}(\mathcal{W}_t)$): route $S_t$ to quarantine buffer $\mathcal{Q}_t$ without altering $\mathcal{W}_t$. If $\alpha_t \le \alpha$, we hold $\alpha_{t+1} = \alpha_t$ so prolonged bursts cannot collapse $\alpha_t$ to $\alpha_{\min} = 10^{-4}$.
-    \item \emph{Moderate-drift probation} ($\mathrm{err}_t = 1$ and $S_t \le F_{\mathrm{out}}(\mathcal{W}_t)$): append $S_t$ to probation queue $\mathcal{P}_t$ of derived capacity $m = \max(m_{\min}, \lceil\sqrt{W}\rceil)$ and update $\alpha_{t+1} = \mathrm{clip}(\alpha_t + \gamma(\alpha - 1), \alpha_{\min}, \alpha)$.
-\end{enumerate}
+with Tukey's canonical outer multiplier $k = 3.0$ (evaluated against the inner fence $k = 1.5$ in Section~\ref{sec:ablation}).
 
-\paragraph{Storm-suspended Binomial + Kolmogorov--Smirnov drift promotion.}
-Testing tail-conditioned probation scores $\mathcal{P}_t$ against $\mathcal{W}_t$ introduces selection bias, yielding $p \ll \alpha$ even on stationary i.i.d.\ data. Q-ACI instead maintains an unbiased FIFO buffer $\mathcal{R}_m$ of the last $m = \lceil\sqrt{W}\rceil$ non-quarantined observations alongside exceedance count $k_{\mathrm{exc}}$ and recent extreme-quarantine count $k_{\mathrm{ext}}$. When optional unsupervised drift promotion is enabled and $|\mathcal{P}_t| \ge m$, Q-ACI first checks that no extreme-anomaly storm is active ($\mathbb{P}(\mathrm{Binom}(m, \alpha) \ge k_{\mathrm{ext}}) \ge \alpha$) and then tests two conditions at the same significance level $\alpha$:
-\begin{equation}\label{eq:ks_promo}
-\begin{aligned}
-p_{\mathrm{binom}} &= \mathbb{P}\!\big(\mathrm{Binom}(m, \alpha) \ge k_{\mathrm{exc}}\big) < \alpha, \\
-p_{\mathrm{KS}} &= \mathrm{KS}_{\text{one-sided}}\!\big(\mathcal{R}_m, \mathcal{W}_t\big) < \alpha,
-\end{aligned}
-\end{equation}
-where $\mathrm{KS}_{\text{one-sided}}$ is the two-sample Kolmogorov--Smirnov test~\cite{massey1951ks}. When both reject at level $\alpha$, the unbiased sample $\mathcal{R}_m$ (matching the tested distribution) is promoted into $\mathcal{W}_t$ and $\alpha_{t+1} \leftarrow \alpha$. Because sustained moderate-score route leaks can mimic scalar distribution shift in purely unsupervised telemetry, open-loop Q-ACI defaults to disabling unsupervised promotion (\texttt{enable\_drift\_promotion=False}), relying on one-sided ACI plus deterministic verifier feedback in closed-loop mode while preserving KS promotion as an evaluated option (Section~\ref{sec:ablation}).
+\paragraph{Two-branch update rule.}
+Every incoming score $S_t$ takes exactly one of two branches:
+\begin{enumerate}
+    \item \emph{Strict quarantine} ($\mathrm{err}_t = 1$ and $S_t > F_{\mathrm{out}}(\mathcal{W}_t)$): route $S_t$ to the quarantine buffer $\mathcal{Q}_t$ leaving $\mathcal{W}_t$ unchanged. If $\alpha_t \le \alpha$, we hold $\alpha_{t+1} = \alpha_t$ so prolonged bursts cannot collapse $\alpha_t$ to $\alpha_{\min}$; if $\alpha_t > \alpha$, standard downward ACI correction applies.
+    \item \emph{Strict FIFO admission} (all nominal scores $\mathrm{err}_t = 0$ and moderate exceedances $\mathrm{err}_t = 1, S_t \le F_{\mathrm{out}}(\mathcal{W}_t)$): append $S_t$ to the fixed-size FIFO window $\mathcal{W}_t$ (evicting the oldest entry once $|\mathcal{W}_t| = W$) and run the standard two-sided Gibbs--Cand{\`e}s ACI update $\alpha_{t+1} = \mathrm{clip}(\alpha_t + \gamma(\alpha - \mathrm{err}_t), \alpha_{\min}, \alpha_{\max})$.
+\end{enumerate}
+Admitting moderate shifts inside $F_{\mathrm{out}}(\mathcal{W}_t)$ into a strict FIFO window serves two goals simultaneously: it lets $\mathcal{W}_t$ track both upward and downward benign regime shifts cleanly within $W$ steps without immortal warmup memory, and it prevents upper-tail self-truncation on stationary streams.
 
 \paragraph{Verifier hook and batch BH gating.}
-When an external verifier (such as RPKI/PeeringDB lookup or downstream agentic triage) confirms a quarantined alert is benign, \texttt{admit\_verified\_benign} admits that score to $\mathcal{W}_t$. In micro-batched multi-prefix mode over $m$ announcements, SieveBGP applies the Benjamini--Hochberg step-up rule~\cite{benjamini1995fdr}, rejecting ranks $1 \dots k^*$ where $k^* = \max\{k : p_{(k)} \le (k/m)\alpha\}$ and recording the exact threshold $(k^*/m)\alpha$ in \texttt{AlertEnvelope}. Algorithm~\ref{alg:qaci} summarizes the full step.
+When an external verifier (such as an RPKI/PeeringDB lookup or operator review) confirms a quarantined alert is benign, \texttt{admit\_verified\_benign} admits that score to $\mathcal{W}_t$. In micro-batched multi-prefix mode over $m$ announcements, SieveBGP optionally applies the Benjamini--Hochberg step-up rule~\cite{benjamini1995fdr}, rejecting ranks $1 \dots k^*$ where $k^* = \max\{k : p_{(k)} \le (k/m)\alpha\}$ and reporting the exact threshold $(k^*/m)\alpha$. Algorithm~\ref{alg:qaci} summarizes the online step.
 
 \begin{algorithm}[t]
-\caption{SieveBGP Online Q-ACI Gating Step}\label{alg:qaci}
+\caption{SieveBGP Two-Branch Online Q-ACI Step}\label{alg:qaci}
 \begin{algorithmic}[1]
-\Require Announcement $u_t$, CAIDA graph $G$, window $\mathcal{W}_t$ (size $W$), $m = \lceil\sqrt{W}\rceil$, target $\alpha$, step $\gamma$, level $\alpha_t$
-\Ensure \texttt{AlertEnvelope} $(\mathrm{is\_alert}, p_t, \alpha_{\mathrm{eff},t})$, updated $(\mathcal{W}_{t+1}, \alpha_{t+1})$
+\Require Announcement $u_t$, CAIDA graph $G$, FIFO window $\mathcal{W}_t$ (max size $W$), target $\alpha$, step $\gamma$, level $\alpha_t$
+\Ensure Alert tuple $(S_t, p_t, \alpha_{\mathrm{eff},t}, \mathrm{is\_alert})$, updated $(\mathcal{W}_{t+1}, \alpha_{t+1})$
 \State Collapse prepends to spine $\tilde{\mathbf{a}}_t$; compute $\mathbf{e}_t \in \mathbb{S}^{d-1}$ (Eqs.~\eqref{eq:tier}--\eqref{eq:final_embed})
 \State Compute $d_{\mathrm{shift}}, v_{\mathrm{origin}}, v_{\mathrm{valley}}, v_{\mathrm{loop}}$ and RMS score $S_t$ (Eq.~\eqref{eq:rms_score})
 \State $p_t \leftarrow (1 + |\{s \in \mathcal{W}_t : s \ge S_t\}|) / (|\mathcal{W}_t| + 1)$
 \State $\alpha_{\mathrm{eff},t} \leftarrow \max(\alpha_t, \min(\alpha, 1/(|\mathcal{W}_t|+1)))$; $\mathrm{is\_alert} \leftarrow \mathbb{I}[p_t \le \alpha_{\mathrm{eff},t}]$
-\State Compute upper-tail Tukey outer fence $F_{\mathrm{out}}(\mathcal{W}_t)$ (Eq.~\eqref{eq:tukey})
-\If{$\mathrm{is\_alert} = 0$}
-    \State Tail-guarded admit $S_t$ to $\mathcal{W}_t$ (protecting top $\lceil\alpha W\rceil$ ranks) and $\mathcal{R}_m$
-    \State $\alpha_{t+1} \leftarrow \mathrm{clip}(\alpha_t + \gamma\alpha, \alpha_{\min}, \alpha)$
-\ElsIf{$S_t > F_{\mathrm{out}}(\mathcal{W}_t)$}
-    \State Append $S_t$ to $\mathcal{Q}_t$ ($\mathcal{W}_t$ unchanged); record extreme event
-    \State $\alpha_{t+1} \leftarrow \alpha_t$ \textbf{if} $\alpha_t \le \alpha$ \textbf{else} $\mathrm{clip}(\alpha_t + \gamma(\alpha - 1), \alpha_{\min}, \alpha)$
+\State Compute quarantine fence $F_{\mathrm{out}}(\mathcal{W}_t)$ (Eq.~\eqref{eq:tukey}, $k=3.0$)
+\If{$\mathrm{is\_alert} = 1$ \textbf{and} $S_t > F_{\mathrm{out}}(\mathcal{W}_t)$}
+    \State Append $S_t$ to $\mathcal{Q}_t$ ($\mathcal{W}_{t+1} \leftarrow \mathcal{W}_t$)
+    \State $\alpha_{t+1} \leftarrow \alpha_t$ \textbf{if} $\alpha_t \le \alpha$ \textbf{else} $\mathrm{clip}(\alpha_t + \gamma(\alpha - 1), \alpha_{\min}, \alpha_{\max})$
 \Else
-    \State Append $S_t$ to $\mathcal{P}_t$ and $\mathcal{R}_m$ (exceedance)
-    \State $\alpha_{t+1} \leftarrow \mathrm{clip}(\alpha_t + \gamma(\alpha - 1), \alpha_{\min}, \alpha)$
-    \If{KS promotion enabled \textbf{and} $|\mathcal{P}_t| \ge m$ \textbf{and} not storm-active}
-        \If{$p_{\mathrm{binom}} < \alpha$ \textbf{and} $p_{\mathrm{KS}} < \alpha$}
-            \State Promote $\mathcal{R}_m$ into $\mathcal{W}_t$; clear $\mathcal{P}_t$; $\alpha_{t+1} \leftarrow \alpha$
-        \Else
-            \State Clear $\mathcal{P}_t$
-        \EndIf
-    \EndIf
+    \State Append $S_t$ to FIFO $\mathcal{W}_t$ (evicting oldest if $|\mathcal{W}_t| = W$)
+    \State $\alpha_{t+1} \leftarrow \mathrm{clip}(\alpha_t + \gamma(\alpha - \mathrm{err}_t), \alpha_{\min}, \alpha_{\max})$
 \EndIf
-\State \Return \texttt{AlertEnvelope}$(S_t, p_t, \alpha_{\mathrm{eff},t}, \mathrm{is\_alert})$
+\State \Return $(S_t, p_t, \alpha_{\mathrm{eff},t}, \mathrm{is\_alert})$
 \end{algorithmic}
 \end{algorithm}
 
-\begin{proposition}[Burst Invariance and Verifier Contamination Bound]\label{prop:qaci}
-Under Algorithm~\ref{alg:qaci}: (a) any attack burst whose scores strictly exceed $F_{\mathrm{out}}(\mathcal{W}_t)$ leaves $\mathcal{W}_t$ and $q_{1-\alpha}(\mathcal{W}_t)$ invariant for arbitrary burst length $B$; (b) under verifier-assisted closed-loop feedback where an external verifier falsely admits malicious alerts into $\mathcal{W}_t$ at false-negative rate $\eta \in [0, 1]$, quantile invasion begins when expected leaked attacks reach the upper $\alpha$-tail capacity of $\mathcal{W}_t$, yielding the critical error bound
+\begin{proposition}[Burst Invariance and Expected Verifier Contamination]\label{prop:qaci}
+Under Algorithm~\ref{alg:qaci}: (a) any contiguous attack burst whose scores strictly exceed $F_{\mathrm{out}}(\mathcal{W}_t)$ leaves $\mathcal{W}_t$ and $q_{1-\alpha}(\mathcal{W}_t)$ invariant for arbitrary burst length $B$; (b) under verifier-assisted closed-loop feedback where an external verifier falsely admits malicious alerts into $\mathcal{W}_t$ independently with false-negative rate $\eta \in [0, 1]$, the expected count of leaked burst scores equals the upper $\alpha$-tail capacity $\alpha W$ at the critical error rate
 \begin{equation}\label{eq:eta_crit}
 \eta_{\mathrm{crit}} = \frac{\alpha W}{N_{\mathrm{burst}}}.
 \end{equation}
 \end{proposition}
 
 \begin{proof}
-For~(a), scores exceeding $F_{\mathrm{out}}(\mathcal{W}_t)$ enter $\mathcal{Q}_t$ rather than $\mathcal{W}_t$ or $\mathcal{R}_m$, and conditional freezing prevents $\alpha_t$ from falling below $\min(\alpha_t, \alpha)$, giving $\mathcal{W}_{t+B} = \mathcal{W}_t$. For~(b), a burst of $N_{\mathrm{burst}}$ attacks leaks $\mathbb{E}[k_{\mathrm{leak}}] = \eta N_{\mathrm{burst}}$ extreme scores into $\mathcal{W}_t$. By Proposition~\ref{prop:poisoning}, quantile poisoning starts once $\eta N_{\mathrm{burst}} \ge \alpha W$, giving $\eta_{\mathrm{crit}} = \alpha W / N_{\mathrm{burst}}$.
+For~(a), because $F_{\mathrm{out}}(\mathcal{W}_t) \ge q_t$ by Eq.~\eqref{eq:tukey}, any score satisfying $S_t > F_{\mathrm{out}}(\mathcal{W}_t)$ strictly exceeds $q_t$, ensuring $\mathrm{is\_alert} = 1$ and routing $S_t$ to $\mathcal{Q}_t$ without modifying $\mathcal{W}_t$; conditional freezing keeps $\alpha_t$ non-decreasing below $\alpha$, so $\mathcal{W}_{t+B} = \mathcal{W}_t$. For~(b), over a burst of $N_{\mathrm{burst}} \le W$ attacks, $\mathbb{E}[k_{\mathrm{leak}}] = \eta N_{\mathrm{burst}}$ extreme scores enter $\mathcal{W}_t$. Equating $\mathbb{E}[k_{\mathrm{leak}}]$ to the Proposition~\ref{prop:poisoning} poisoning threshold $\alpha W$ gives $\eta_{\mathrm{crit}} = \alpha W / N_{\mathrm{burst}}$ as the first-order contamination boundary.
 \end{proof}
 
 \begin{remark}[Non-Exchangeability and Finite-Sample Calibration]\label{rem:caveat}
-Streaming Q-ACI does not carry an exact finite-sample distribution-free $\mathrm{FDR} \le \alpha$ guarantee: quarantine filtering, regime promotion, serial correlation across BGP updates, and shared-window dependence in batch BH $p$-values all violate exact exchangeability~\cite{barber2023conformal,bates2023conformal}. We therefore report empirical FDR, FPR, and marginal coverage error $|\mathrm{FPR} - \alpha|$ directly across all experiments.
+Streaming Q-ACI does not carry an exact finite-sample distribution-free $\mathrm{FDR} \le \alpha$ guarantee: although Bates et al.~\cite{bates2023conformal} proved PRDS validity for batch BH over a fixed i.i.d.\ calibration set, online window updating, quarantine censoring, and serial correlation across BGP updates violate exchangeability~\cite{barber2023conformal}. We therefore report empirical FDR, FPR, and marginal coverage error $|\mathrm{FPR} - \alpha|$ directly across all experiments.
 \end{remark}
 
 \section{Experimental Setup}\label{sec:setup}
@@ -286,12 +265,12 @@ All live BGP streams and AS-relationship graphs were retrieved from public RIPE 
         \item \emph{Verizon / Allegheny / Cloudflare leak (24 Jun 2019):} AS396531 leaked customer and peer routes to Verizon AS701 starting 10:34:22~UTC (167,988 warmup; 110,818 evaluation announcements crossing onset with 23,845 leaks).
         \item \emph{Rostelecom mass hijack (1 Apr 2020):} AS12389 via AS20764 announced third-party prefixes starting 19:27:06~UTC (1,023,319 warmup; 120,000 evaluation announcements crossing onset with 82,693 hijack updates).
     \end{itemize}
-    \item \emph{Synthetic RouteLLM-232 taxonomy corpus:} Because the 232-incident mailing-list catalog of Liu et al.~\cite{routellm2026} does not package a benign traffic-engineering (TE) control class or RIB baseline, we use a controlled CAIDA-grounded synthetic reconstruction (\texttt{gen\_benchmark.py}, seed~42) containing 172 malicious scenarios (50 subprefix hijacks, 40 exact-prefix hijacks, 50 route leaks, 32 AS-path poisonings), 60 benign TE events, and 1,145 unlabeled baseline announcements to evaluate batch BH gating and downstream token savings.
+    \item \emph{Synthetic RouteLLM-232 taxonomy corpus:} Because the 232-incident mailing-list catalog of Liu et al.~\cite{routellm2026} does not package a benign traffic-engineering (TE) control class or RIB baseline, we use a controlled CAIDA-grounded synthetic reconstruction (\texttt{gen\_benchmark.py}, seed~42) containing 172 malicious scenarios (50 subprefix hijacks, 40 exact-prefix hijacks, 50 route leaks, 32 AS-path poisonings), 60 benign TE events, and 1,145 unlabeled baseline announcements to evaluate batch BH gating across BGP anomaly classes.
 \end{enumerate}
 
 \subsection{Baselines, Metrics, and Environment}
 
-We compare open-loop and verifier-assisted closed-loop Q-ACI against five streaming baselines running on identical non-conformity features and data splits: Static Conformal (frozen $q_{1-\alpha}$), Naive ACI~\cite{gibbs2021adaptive} (sliding-window ACI without quarantine), Gaussian $4\sigma$ ($\mu + 4\sigma$), Isolation Forest~\cite{liu2008isolation}, and Local Outlier Factor (LOF)~\cite{breunig2000lof}. Defaults are $\alpha = 0.01$, $\gamma = 0.05$, and $W = 500$ (multi-epoch drift) or $W = 1000$ (burst, live stream, historical incidents, and taxonomy gating).
+We compare open-loop and verifier-assisted closed-loop Q-ACI against five streaming baselines running on identical non-conformity features and data splits: Static Conformal (frozen $q_{1-\alpha}$), Naive ACI~\cite{gibbs2021adaptive} (sliding-window ACI without quarantine), Gaussian $4\sigma$ ($\mu + 4\sigma$), Isolation Forest~\cite{liu2008isolation}, and Local Outlier Factor (LOF)~\cite{breunig2000lof}. Across all experiments, $\alpha = 0.01$ and $\gamma = 0.005$ uniformly, with $W = 500$ for Exp.~1, Exp.~3, and Exp.~6 (ensuring full warmup windows against the 782-announcement calibration set) and $W = 1000$ for Exp.~2, Exp.~4, Exp.~5, Exp.~7, and historical incidents.
 
 We evaluate F1, Recall, Precision, Empirical FDR ($\mathrm{FP} / \max(\mathrm{TP}+\mathrm{FP}, 1)$), FPR, Marginal Coverage Error ($\mathrm{MCE} = |\mathrm{FPR} - \alpha|$), AUPRC, and Time-to-Detection (TTD in updates and BGP seconds from first attack announcement to first true-positive alert). Controlled drift and burst suites run over 10 seeds (\texttt{101..1010}) with mean $\pm$ std, 95\% confidence intervals, and paired Wilcoxon signed-rank tests; six-year archives, ablations, sensitivity sweeps, and adversarial tests run over 5 seeds (\texttt{101..505}). All runs executed on an AMD Ryzen~7 7700 8-core CPU (9.71~GiB RAM, WSL2 Linux~6.18.33) with Python~3.12.3, \texttt{numpy}~2.5.4, \texttt{scipy}~1.18.1, \texttt{scikit-learn}~1.9.1, \texttt{pydantic}~2.14.3, and \texttt{mrtparse}~2.2.0.
 
@@ -302,35 +281,34 @@ We evaluate F1, Recall, Precision, Empirical FDR ($\mathrm{FP} / \max(\mathrm{TP
 Table~\ref{tab:ten_seed} reports ten-seed results across the three controlled real-MRT stress testbeds, with threshold trajectories and Pareto trade-offs in Figures~\ref{fig:drift} and~\ref{fig:burst}.
 
 \begin{table*}[t]
-\caption{Ten-seed comparison (mean $\pm$ std, seeds \texttt{101..1010}) across Multi-Epoch Drift (Epoch~2 peer shift), Sustained 500-Attack Burst, and Combined Drift + 500-Burst benchmarks. Bold indicates best F1 per regime.}\label{tab:ten_seed}
+\caption{Ten-seed comparison (mean $\pm$ std, seeds \texttt{101..1010}, $\alpha=0.01, \gamma=0.005$) across Multi-Epoch Drift (Epoch~2 peer shift), Sustained 500-Attack Burst, and Combined Drift + 500-Burst benchmarks. Bold indicates best F1 per regime; Wilcoxon $p$ compares each baseline against Open-Loop Q-ACI (for Exp.~1, both Q-ACI rows report $p$ vs.\ Static Conformal).}\label{tab:ten_seed}
 \footnotesize
 \setlength{\tabcolsep}{2.5pt}
 \begin{tabular*}{\textwidth}{@{\extracolsep\fill}lcccccc}
 \toprule
-Method & Drift FPR & Burst Rec. & Probe Rec. & Empirical FDR & Overall F1 & Wilcoxon $p$ vs.\ Q-ACI \\
+Method & Drift / Eval FPR & Attack / Burst Rec. & Probe Rec. & Empirical FDR & Overall F1 & Wilcoxon $p$ \\
 \midrule
-\multicolumn{7}{l}{\textit{Exp.~1: Multi-Epoch Real RIPE RIS Drift, Epoch~2 (2026 Peer Shift, 10 seeds, $\alpha=0.01, W=500$)}} \\
-Static Conformal & 0.1083$\pm$0.0174 & 1.0000$\pm$0.0000 & --- & 0.4906$\pm$0.0429 & 0.6740$\pm$0.0367 & 0.00195 \\
-Q-ACI (Open-Loop) & 0.0344$\pm$0.0088 & 1.0000$\pm$0.0000 & --- & 0.2341$\pm$0.0476 & 0.8667$\pm$0.0302 & --- \\
-Q-ACI (Closed-Loop) & 0.0135$\pm$0.0029 & 1.0000$\pm$0.0000 & --- & 0.1077$\pm$0.0210 & \textbf{0.9430$\pm$0.0117} & 0.00195 \\
+\multicolumn{7}{l}{\textit{Exp.~1: Multi-Epoch Real RIPE RIS Drift, Epoch~2 (2026 Peer Shift, 10 seeds, $W=500$)}} \\
+Static Conformal & 0.1083$\pm$0.0174 & 1.0000$\pm$0.0000 & --- & 0.4906$\pm$0.0429 & 0.6740$\pm$0.0367 & --- \\
+Q-ACI (Open-Loop) & 0.0128$\pm$0.0028 & 1.0000$\pm$0.0000 & --- & 0.1027$\pm$0.0197 & 0.9457$\pm$0.0110 & 0.00195 \\
+Q-ACI (Closed-Loop) & 0.0124$\pm$0.0021 & 1.0000$\pm$0.0000 & --- & 0.0999$\pm$0.0153 & \textbf{0.9474$\pm$0.0085} & 0.00195 \\
 \midrule
-\multicolumn{7}{l}{\textit{Exp.~2: Sustained 500-Attack Burst Poisoning (10 seeds, $\alpha=0.01, W=1000$)}} \\
-Naive ACI~\cite{gibbs2021adaptive} & 0.0060$\pm$0.0000 & 0.0468$\pm$0.0014 & 0.1000$\pm$0.0000 & 0.1745$\pm$0.0036 & 0.0972$\pm$0.0023 & 0.00195 \\
+\multicolumn{7}{l}{\textit{Exp.~2: Sustained 500-Attack Burst Poisoning (10 seeds, $W=1000$)}} \\
+Naive ACI~\cite{gibbs2021adaptive} & 0.0020$\pm$0.0000 & 0.0342$\pm$0.0015 & 0.0000$\pm$0.0000 & 0.1049$\pm$0.0041 & 0.0601$\pm$0.0025 & 0.00195 \\
 Gaussian $4\sigma$ & 0.0000$\pm$0.0000 & 0.1680$\pm$0.0000 & 0.1400$\pm$0.0000 & 0.0000$\pm$0.0000 & 0.2839$\pm$0.0000 & 0.00195 \\
 Isolation Forest~\cite{liu2008isolation} & 0.0094$\pm$0.0030 & 0.0690$\pm$0.0440 & 0.0500$\pm$0.0302 & 0.3451$\pm$0.3609 & 0.1216$\pm$0.0758 & 0.00195 \\
-LOF~\cite{breunig2000lof} & 0.0040$\pm$0.0000 & 1.0000$\pm$0.0000 & 1.0000$\pm$0.0000 & 0.0072$\pm$0.0000 & 0.9964$\pm$0.0000 & --- \\
-Static Conformal & 0.0040$\pm$0.0000 & 1.0000$\pm$0.0000 & 1.0000$\pm$0.0000 & 0.0072$\pm$0.0000 & 0.9964$\pm$0.0000 & --- \\
-Q-ACI (Open-Loop) & 0.0030$\pm$0.0000 & 1.0000$\pm$0.0000 & 1.0000$\pm$0.0000 & 0.0054$\pm$0.0000 & \textbf{0.9973$\pm$0.0000} & --- \\
+LOF~\cite{breunig2000lof} & 0.0040$\pm$0.0000 & 1.0000$\pm$0.0000 & 1.0000$\pm$0.0000 & 0.0072$\pm$0.0000 & \textbf{0.9964$\pm$0.0000} & 0.00195 \\
+Static Conformal & 0.0040$\pm$0.0000 & 1.0000$\pm$0.0000 & 1.0000$\pm$0.0000 & 0.0072$\pm$0.0000 & \textbf{0.9964$\pm$0.0000} & 0.00195 \\
+Q-ACI (Open-Loop) & 0.0080$\pm$0.0000 & 1.0000$\pm$0.0000 & 1.0000$\pm$0.0000 & 0.0143$\pm$0.0000 & 0.9928$\pm$0.0000 & --- \\
 \midrule
-\multicolumn{7}{l}{\textit{Exp.~3: Combined Covariate Drift + 500-Attack Burst (10 seeds, $\alpha=0.01, W=1000$)}} \\
-Naive ACI~\cite{gibbs2021adaptive} & 0.0220$\pm$0.0000 & 0.0502$\pm$0.0018 & 0.1200$\pm$0.0000 & 0.4144$\pm$0.0069 & 0.1031$\pm$0.0028 & 0.00195 \\
+\multicolumn{7}{l}{\textit{Exp.~3: Combined Covariate Drift + 500-Attack Burst (10 seeds, $W=500$)}} \\
+Naive ACI~\cite{gibbs2021adaptive} & 0.0150$\pm$0.0000 & 0.0286$\pm$0.0021 & 0.1200$\pm$0.0000 & 0.4253$\pm$0.0128 & 0.0694$\pm$0.0035 & 0.00195 \\
 Gaussian $4\sigma$ & 0.0000$\pm$0.0000 & 0.0000$\pm$0.0000 & 0.0000$\pm$0.0000 & 0.0000$\pm$0.0000 & 0.0000$\pm$0.0000 & 0.00195 \\
 LOF~\cite{breunig2000lof} & 0.0000$\pm$0.0000 & 0.0144$\pm$0.0061 & 0.0140$\pm$0.0165 & 0.0000$\pm$0.0000 & 0.0282$\pm$0.0125 & 0.00195 \\
 Isolation Forest~\cite{liu2008isolation} & 0.0750$\pm$0.0560 & 0.3854$\pm$0.1386 & 0.4120$\pm$0.1494 & 0.2200$\pm$0.1543 & 0.4867$\pm$0.1111 & 0.00195 \\
 Static Conformal & 0.2180$\pm$0.0000 & 1.0000$\pm$0.0000 & 1.0000$\pm$0.0000 & 0.3389$\pm$0.0000 & 0.7959$\pm$0.0000 & 0.00195 \\
-Q-ACI (Open-Loop) & 0.0950$\pm$0.0000 & 1.0000$\pm$0.0000 & 1.0000$\pm$0.0000 & 0.1641$\pm$0.0000 & 0.9106$\pm$0.0000 & --- \\
-Q-ACI (Open + KS) & 0.0330$\pm$0.0000 & 1.0000$\pm$0.0000 & 1.0000$\pm$0.0000 & 0.0614$\pm$0.0000 & 0.9683$\pm$0.0000 & 0.00195 \\
-Q-ACI (Closed-Loop) & 0.0120$\pm$0.0000 & 1.0000$\pm$0.0000 & 1.0000$\pm$0.0000 & 0.0231$\pm$0.0000 & \textbf{0.9883$\pm$0.0000} & 0.00195 \\
+Q-ACI (Open-Loop) & 0.0110$\pm$0.0000 & 1.0000$\pm$0.0000 & 1.0000$\pm$0.0000 & 0.0265$\pm$0.0000 & 0.9865$\pm$0.0000 & --- \\
+Q-ACI (Closed-Loop) & 0.0100$\pm$0.0000 & 1.0000$\pm$0.0000 & 1.0000$\pm$0.0000 & 0.0231$\pm$0.0000 & \textbf{0.9883$\pm$0.0000} & 0.00195 \\
 \botrule
 \end{tabular*}
 \end{table*}
@@ -338,44 +316,47 @@ Q-ACI (Closed-Loop) & 0.0120$\pm$0.0000 & 1.0000$\pm$0.0000 & 1.0000$\pm$0.0000 
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{figures/fig2_multiepoch_drift.pdf}
-\caption{Ten-seed Multi-Epoch Real RIPE RIS Drift (2024 $\to$ 2025 $\to$ 2026 peer shift). (a)~Threshold $q_t$ trajectories (mean $\pm$ 95\% CI) comparing frozen Static Conformal ($0.3595$) against open- and closed-loop Q-ACI. (b)~Epoch-2 FDR, FPR, and F1 with Wilcoxon $p = 0.00195$.}\label{fig:drift}
+\caption{Ten-seed Multi-Epoch Real RIPE RIS Drift (2024 $\to$ 2025 $\to$ 2026 peer shift, $\gamma = 0.005$). (a)~Threshold $q_t$ trajectories (mean $\pm$ 95\% CI) comparing frozen Static Conformal ($0.3595$) against open- and closed-loop Q-ACI. (b)~Epoch-2 FDR, FPR, and F1 with Wilcoxon $p = 0.00195$.}\label{fig:drift}
 \end{figure*}
 
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{figures/fig3_burst_and_combined.pdf}
-\caption{Burst poisoning and combined drift+burst performance (10 seeds). (a)~Under a sustained 500-attack burst, Naive ACI ingests attack scores into $\mathcal{W}_t$ and collapses to 4.68\% burst recall while Q-ACI holds $q_t$ flat at 100\% recall (0.997 F1). (b)~Combined Drift+Burst Pareto frontier showing Q-ACI Open (0.911 F1) and Closed (0.988 F1) above all baselines.}\label{fig:burst}
+\caption{Burst poisoning and combined drift+burst performance (10 seeds, $\gamma = 0.005$). (a)~Under a sustained 500-attack burst, Naive ACI ingests attack scores into $\mathcal{W}_t$ and collapses to 3.42\% burst recall while Q-ACI holds $q_t$ flat at 100\% recall (0.993 F1). (b)~Combined Drift+Burst Pareto frontier showing Q-ACI Open (0.987 F1) and Closed (0.988 F1) well above all baselines.}\label{fig:burst}
 \end{figure*}
 
-In Exp.~1 (Multi-Epoch Drift), Static Conformal stays fixed at $q = 0.3595$; once the 2026 peer shift begins in Epoch~2, its FPR rises to $10.83\% \pm 1.74\%$ ($78.0 \pm 12.5$ FPs, FDR $49.06\%$, F1 $0.6740$). Open-loop Q-ACI reduces Epoch-2 false positives by 68.2\% ($24.8 \pm 6.34$ FPs, FDR $23.41\%$, F1 $0.8667$), and closed-loop Q-ACI reduces them by 87.6\% ($9.7 \pm 2.11$ FPs, FDR $10.77\%$, MCE $0.0038$, F1 $0.9430$), all at 100\% recall and 16-update TTD (Wilcoxon $W = 0.0, p = 0.00195$ against Static Conformal). Across all 2,400 steps, overall MCE falls from $0.0270$ (Static) to $0.0033$ (open) and $0.0046$ (closed), with overall F1 reaching $0.9473$ and $0.9762$.
+In Exp.~1 (Multi-Epoch Drift), Static Conformal stays fixed at $q = 0.3595$; once the 2026 peer shift begins in Epoch~2, its FPR rises to $10.83\% \pm 1.74\%$ ($78.0 \pm 12.5$ FPs, FDR $49.06\%$, F1 $0.6740$). Because moderate drift scores inside $F_{\mathrm{out}}$ enter the FIFO window smoothly, open-loop Q-ACI cuts Epoch-2 false positives by 88.2\% ($9.2$ FPs, FPR $1.28\%$, FDR $10.27\%$, F1 $0.9457$, AUPRC $0.9061$ due to discrete $1/(W+1)$ floor ties), nearly matching closed-loop Q-ACI ($8.9$ FPs, FPR $1.24\%$, FDR $9.99\%$, F1 $0.9474$, AUPRC $1.0000$), all at 100\% recall and 16-update TTD ($p = 0.00195$). Across all 2,400 steps, overall F1 rises from $0.8575$ (Static, FPR $3.70\%$) to $0.9715$ (open, FPR $0.65\%$) and $0.9721$ (closed, FPR $0.64\%$).
 
-In Exp.~2 (Sustained 500-Burst), Naive ACI collapses to $4.68\% \pm 0.14\%$ burst recall and $10.0\%$ post-probe recall (F1 $0.0972$), matching Proposition~\ref{prop:poisoning}. Gaussian $4\sigma$ reaches 0.2839 F1 and Isolation Forest drops to $0.1216 \pm 0.0758$ F1. With the one-sided error ceiling and tail-rank guard, Q-ACI achieves the highest overall F1 of any method at 0.9973 ($0.30\%$ FPR, $0.54\%$ FDR, 100\% burst and probe recall), edging out both Static Conformal and LOF (0.9964).
+In Exp.~2 (Sustained 500-Burst), Naive ACI collapses to $3.42\% \pm 0.15\%$ burst recall and $0.0\%$ post-probe recall (F1 $0.0601$), matching Proposition~\ref{prop:poisoning}. Gaussian $4\sigma$ reaches 0.2839 F1 and Isolation Forest drops to $0.1216 \pm 0.0758$ F1. Without drift, Static Conformal and LOF achieve 0.9964 F1, while Q-ACI isolates the burst and maintains 100\% burst and post-probe recall at 0.9928 F1 ($0.80\%$ FPR, $1.43\%$ FDR).
 
-In Exp.~3 (Combined Drift + 500-Burst), both hazards occur together. Static Conformal incurs 21.8\% drift FPR (FDR $33.89\%$, F1 $0.7959$), LOF drops to $0.0282$ F1 under the density shift, Gaussian $4\sigma$ hits $0.0000$ F1, Isolation Forest reaches $0.4867 \pm 0.1111$ F1, and Naive ACI remains poisoned at $0.1031$ F1 ($5.02\%$ burst recall). Safe open-loop Q-ACI cuts Static's drift FPR by more than half to $9.5\%$ (F1 $0.9106$, 100\% recall), adding storm-suspended KS promotion lifts open-loop F1 to $0.9683$ ($3.3\%$ drift FPR), and closed-loop Q-ACI reaches $0.9883$ F1 ($1.2\%$ drift FPR, $2.31\%$ FDR), outperforming every baseline at $p = 0.00195$.
+In Exp.~3 (Combined Drift + 500-Burst), both hazards occur together. Static Conformal incurs 21.8\% drift FPR (FDR $33.89\%$, F1 $0.7959$), LOF drops to $0.0282$ F1 under the density shift, Gaussian $4\sigma$ hits $0.0000$ F1, Isolation Forest reaches $0.4867 \pm 0.1111$ F1, and Naive ACI remains poisoned at $0.0694$ F1 ($2.86\%$ burst recall). Open-loop Q-ACI holds drift FPR at $1.10\%$ (F1 $0.9865$, FDR $2.65\%$, 100\% recall) and closed-loop Q-ACI achieves exact nominal drift FPR of $1.00\%$ (F1 $0.9883$, FDR $2.31\%$), outperforming every baseline at $p = 0.00195$.
+
+We also verified downward regime tracking and stationary calibration directly in unit tests: after shifting a calibrated window from $[0.20, 0.60]$ to $[0.10, 0.20]$ for $2W$ steps, strict FIFO eviction flushes 100\% of old high scores ($q_t = 0.1986$) and flags a subsequent $0.55$ probe cleanly; on 5,000 stationary $\mathrm{Beta}(0.5, 3)$ draws, empirical FPR stays at $0.0126$ ($\alpha_t = 0.0095 \approx 0.01$).
 
 \subsection{Contiguous Six-Year Archive and Live Throughput}
 
-Table~\ref{tab:sixyear} and Figure~\ref{fig:sixyear} present five-seed results across all six contiguous annual RIPE RIS + CAIDA pairs without pre-filtering natural valley flags. Censoring-aware tail preservation and the one-sided error ceiling keep Q-ACI's six-year aggregate FPR at 1.93\% (34\% lower than Static Conformal's 2.91\%), lifting Q-ACI F1 to $0.4802 \pm 0.0088$, ahead of Static Conformal ($0.4299$), Gaussian $4\sigma$ ($0.2778$), LOF ($0.2374$), and Isolation Forest ($0.1834$), while retaining slightly higher recall than Naive ACI ($62.10\%$ vs.\ $61.93\%$).
+Table~\ref{tab:sixyear} and Figure~\ref{fig:sixyear} present five-seed results across all six contiguous annual RIPE RIS + CAIDA pairs without pre-filtering natural valley flags. Q-ACI achieves the highest six-year aggregate recall at $82.00\% \pm 0.62\%$, exceeding Static Conformal ($67.28\%$) by 14.72 percentage points and more than doubling Naive ACI ($37.47\%$, $+44.53$ points), while reaching 91.8\%--99.1\% recall across 2021 and 2024--2026.
 
 \begin{table*}[t]
-\caption{Contiguous six-year (2021--2026) unfiltered RIPE RIS rrc00 + contemporaneous CAIDA \texttt{as-rel2} evaluation (5 seeds, 10,000 updates/year, 200 attacks/year). Top rows list per-year natural stream properties and Q-ACI scores; bottom rows list 6-year aggregates.}\label{tab:sixyear}
+\caption{Contiguous six-year (2021--2026) unfiltered RIPE RIS rrc00 + contemporaneous CAIDA \texttt{as-rel2} evaluation (5 seeds, 10,000 updates/year, 200 attacks/year, $W=1000, \gamma=0.005$). Top rows list per-year natural stream properties and Open-Loop Q-ACI recall; bottom rows list 6-year aggregates.}\label{tab:sixyear}
 \footnotesize
 \setlength{\tabcolsep}{4pt}
 \begin{tabular*}{\textwidth}{@{\extracolsep\fill}lcccccc}
 \toprule
 Year / Method & Nat.\ Valley & Mean Score & Recall & Precision & FPR & F1 \\
 \midrule
-2021 (Q-ACI) & 0.0639 & 0.3399 & 0.6270$\pm$0.0164 & 0.4692$\pm$0.0060 & 0.0142$\pm$0.0000 & 0.5368$\pm$0.0099 \\
-2022 (Q-ACI) & 0.1938 & 0.3613 & 0.3540$\pm$0.0171 & 0.4125$\pm$0.0116 & 0.0101$\pm$0.0003 & 0.3809$\pm$0.0142 \\
-2023 (Q-ACI)$^{\dagger}$ & 0.8967 & 0.5710 & 0.3330$\pm$0.0317 & 0.2266$\pm$0.0176 & 0.0230$\pm$0.0046 & 0.2684$\pm$0.0103 \\
-2024 (Q-ACI) & 0.0641 & 0.3187 & 0.6660$\pm$0.0345 & 0.4525$\pm$0.0131 & 0.0161$\pm$0.0000 & 0.5388$\pm$0.0207 \\
-2025 (Q-ACI) & 0.0365 & 0.3286 & 0.8240$\pm$0.0268 & 0.4554$\pm$0.0081 & 0.0197$\pm$0.0000 & 0.5866$\pm$0.0135 \\
-2026 (Q-ACI) & 0.0477 & 0.2686 & 0.9220$\pm$0.0104 & 0.3599$\pm$0.0026 & 0.0328$\pm$0.0000 & 0.5177$\pm$0.0043 \\
+2021 (Q-ACI Open) & 0.0639 & 0.3399 & 0.9180$\pm$0.0199 & 0.1257$\pm$0.0024 & 0.1277$\pm$0.0005 & 0.2212$\pm$0.0040 \\
+2022 (Q-ACI Open) & 0.1938 & 0.3613 & 0.7700$\pm$0.0283 & 0.2194$\pm$0.0072 & 0.0548$\pm$0.0014 & 0.3415$\pm$0.0110 \\
+2023 (Q-ACI Open)$^{\dagger}$ & 0.8967 & 0.5710 & 0.3230$\pm$0.0202 & 0.2584$\pm$0.0128 & 0.0185$\pm$0.0006 & 0.2871$\pm$0.0156 \\
+2024 (Q-ACI Open) & 0.0641 & 0.3187 & 0.9520$\pm$0.0110 & 0.2159$\pm$0.0021 & 0.0692$\pm$0.0008 & 0.3520$\pm$0.0033 \\
+2025 (Q-ACI Open) & 0.0365 & 0.3286 & 0.9910$\pm$0.0022 & 0.2143$\pm$0.0010 & 0.0727$\pm$0.0005 & 0.3524$\pm$0.0014 \\
+2026 (Q-ACI Open) & 0.0477 & 0.2686 & 0.9660$\pm$0.0042 & 0.2149$\pm$0.0011 & 0.0706$\pm$0.0004 & 0.3516$\pm$0.0017 \\
 \midrule
 \multicolumn{7}{l}{\textit{6-Year Contiguous Aggregate (60,000 real announcements + 1,200 attacks per seed, 5 seeds)}} \\
-Q-ACI (Ours) & --- & --- & 0.6210$\pm$0.0119 & 0.3915$\pm$0.0093 & 0.0193$\pm$0.0008 & 0.4802$\pm$0.0088 \\
-Static Conformal & --- & --- & \textbf{0.6728$\pm$0.0118} & 0.3158$\pm$0.0038 & 0.0291$\pm$0.0000 & 0.4299$\pm$0.0059 \\
-Naive ACI~\cite{gibbs2021adaptive} & --- & --- & 0.6193$\pm$0.0124 & \textbf{0.7022$\pm$0.0089} & \textbf{0.0053$\pm$0.0001} & \textbf{0.6581$\pm$0.0107} \\
+Q-ACI (Open-Loop) & --- & --- & \textbf{0.8200$\pm$0.0062} & 0.1920$\pm$0.0015 & 0.0690$\pm$0.0005 & 0.3113$\pm$0.0020 \\
+Q-ACI (Closed-Loop) & --- & --- & \textbf{0.8200$\pm$0.0062} & 0.2564$\pm$0.0020 & 0.0475$\pm$0.0005 & 0.3907$\pm$0.0026 \\
+Static Conformal & --- & --- & 0.6728$\pm$0.0118 & 0.3158$\pm$0.0038 & 0.0291$\pm$0.0000 & 0.4299$\pm$0.0059 \\
+Naive ACI~\cite{gibbs2021adaptive} & --- & --- & 0.3747$\pm$0.0027 & \textbf{0.7145$\pm$0.0054} & \textbf{0.0030$\pm$0.0001} & \textbf{0.4916$\pm$0.0034} \\
 Gaussian $4\sigma$ & --- & --- & 0.1997$\pm$0.0067 & 0.4566$\pm$0.0085 & 0.0047$\pm$0.0000 & 0.2778$\pm$0.0081 \\
 LOF~\cite{breunig2000lof} & --- & --- & 0.2707$\pm$0.0023 & 0.2115$\pm$0.0014 & 0.0202$\pm$0.0000 & 0.2374$\pm$0.0018 \\
 Isolation Forest~\cite{liu2008isolation} & --- & --- & 0.1930$\pm$0.0129 & 0.1750$\pm$0.0057 & 0.0182$\pm$0.0013 & 0.1834$\pm$0.0073 \\
@@ -388,19 +369,19 @@ Isolation Forest~\cite{liu2008isolation} & --- & --- & 0.1930$\pm$0.0129 & 0.175
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{figures/fig4_sixyear_archive.pdf}
-\caption{Contiguous six-year RIPE RIS + CAIDA archive (2021--2026, 5 seeds). (a)~Per-year recall with the 2023 AS44393 collector anomaly shaded. (b)~Natural CAIDA valley rate vs.\ F1, contrasting Q-ACI (0.480 F1, 1.93\% FPR) against Static Conformal (0.430 F1, 2.91\% FPR) and Naive ACI.}\label{fig:sixyear}
+\caption{Contiguous six-year RIPE RIS + CAIDA archive (2021--2026, 5 seeds). (a)~Per-year recall showing Q-ACI leading 6-year aggregate recall (82.0\% vs.\ 67.3\% Static and 37.5\% Naive ACI), with the 2023 AS44393 anomaly shaded. (b)~Natural CAIDA valley rate vs.\ F1, illustrating the precision--recall split under CAIDA relationship incompleteness.}\label{fig:sixyear}
 \end{figure*}
 
-Naive ACI achieves higher aggregate F1 ($0.6581$) on these non-burst annual streams because attacks are sparse and interleaved (2\% density), allowing Naive ACI to fold noisy CAIDA-incomplete valley flags (3.65\%--19.38\% naturally, 89.67\% in 2023) directly into $\mathcal{W}_t$ without encountering a burst. As Exp.~2, Exp.~3, and Section~\ref{sec:real_incidents} prove, that same unguarded admission causes Naive ACI to collapse to 0.0\%--5.0\% recall whenever real routing bursts occur.
+On unfiltered multi-year streams, Naive ACI achieves higher aggregate F1 ($0.4916$) than Q-ACI ($0.3113$ open / $0.3907$ closed) because incomplete CAIDA graphs omit sibling and IXP peering links, causing 3.65\%--19.38\% of ordinary updates (89.67\% in 2023) to flag $v_{\mathrm{valley}} = 1$. Naive ACI absorbs those valley-flagged scores into $\mathcal{W}_t$, suppressing FPR to 0.30\% at the cost of missing 62.5\% of all attacks (37.5\% recall). Q-ACI keeps extreme valley violations quarantined, maintaining 82.0\% recall while closed-loop verification recovers nearly 8 points of F1 ($0.3907$, FPR $4.75\%$).
 
-On the 120,000-update unfiltered 2026 stream, binary MRT parsing runs at 50,189 updates/s and full streaming evaluation over 115,161 post-warmup announcements fires 1,416 alerts (1.23\% alert rate, closely tracking $\alpha = 1.00\%$ and achieving 98.77\% churn suppression). Isolated per-stage profiling over 10,000 announcements measures $20.27\,\mu\text{s}$ for MRT decoding, $22.35\,\mu\text{s}$ warm ($27.64\,\mu\text{s}$ cold) for SplitMix64 embedding, $8.65\,\mu\text{s}$ for CAIDA Gao--Rexford + RMS scoring, and $11.18\,\mu\text{s}$ for the Q-ACI step, yielding $42.17\,\mu\text{s}$ in-memory inference (23,713 updates/s) and $62.44\,\mu\text{s}$ end-to-end latency (16,015 updates/s) on one CPU core.
+On the 120,000-update unfiltered 2026 stream (119,161 announcements, 839 withdrawals), binary MRT parsing runs at 49,569 updates/s (2.421~s), and full-stream evaluation over 115,161 post-warmup announcements finishes in 12.235~s (9,412 updates/s), firing 4,633 open-loop alerts (4.02\% alert rate, 95.98\% churn suppression) and 4,285 closed-loop alerts (3.72\%, 96.28\% suppression). Isolated per-stage profiling over 10,000 announcements measures $21.08\,\mu\text{s}$ for MRT decoding, $22.99\,\mu\text{s}$ warm ($29.44\,\mu\text{s}$ cold) for SplitMix64 embedding, $9.17\,\mu\text{s}$ for CAIDA Gao--Rexford + RMS scoring, and $3.27\,\mu\text{s}$ for the two-branch Q-ACI step, yielding $35.43\,\mu\text{s}$ in-memory inference (28,226 updates/s) and $56.51\,\mu\text{s}$ end-to-end latency (17,697 updates/s) on one CPU core.
 
 \subsection{Historical RIPE RIS Incident Replay}\label{sec:real_incidents}
 
 Table~\ref{tab:real_incidents} and Figure~\ref{fig:real_incidents} evaluate all six streaming detectors on four recorded RIPE RIS rrc00 incidents without synthetic attack injection or warmup leakage.
 
 \begin{table*}[t]
-\caption{Evaluation on four recorded RIPE RIS rrc00 BGP incidents ($W=1000, \alpha=0.01, \gamma=0.05$, zero warmup attack leakage). Bg.\ Suppr.\ is the fraction of non-incident background churn suppressed; TTD reports updates (seconds) from the first real attack announcement to the first true-positive alert.}\label{tab:real_incidents}
+\caption{Evaluation on four recorded RIPE RIS rrc00 BGP incidents ($W=1000, \alpha=0.01, \gamma=0.005$, zero warmup attack leakage). Bg.\ Suppr.\ is the fraction of non-incident background churn suppressed; TTD reports updates (seconds) from the first real attack announcement to the first true-positive alert.}\label{tab:real_incidents}
 \footnotesize
 \setlength{\tabcolsep}{2.5pt}
 \begin{tabular*}{\textwidth}{@{\extracolsep\fill}llcccccc}
@@ -408,29 +389,29 @@ Table~\ref{tab:real_incidents} and Figure~\ref{fig:real_incidents} evaluate all 
 Incident (GT Attacks / Eval) & Method & Recall & Bg.\ Suppr. & Precision & F1 & AUPRC & TTD (upd / s) \\
 \midrule
 \multirow{4}{*}{\shortstack[l]{Route 53 (2018)\\10 / 50,684 ($v_{\mathrm{origin}}=1.0$)}}
- & Q-ACI (Ours) & 0.8000 & 0.9880 & \textbf{0.0130} & \textbf{0.0256} & \textbf{0.0150} & 0 / 0.0\,s \\
- & Naive ACI & 0.0000 & 0.9849 & 0.0000 & 0.0000 & 0.0029 & --- \\
- & Static Conformal & \textbf{1.0000} & 0.9720 & 0.0070 & 0.0139 & 0.0131 & 0 / 0.0\,s \\
+ & Q-ACI (Ours) & \textbf{1.0000} & 0.9426 & 0.0034 & 0.0068 & \textbf{0.0154} & 0 / 0.0\,s \\
+ & Naive ACI & 0.1000 & 0.9898 & 0.0019 & 0.0038 & 0.0029 & 0 / 0.0\,s \\
+ & Static Conformal & \textbf{1.0000} & 0.9720 & \textbf{0.0070} & \textbf{0.0139} & 0.0131 & 0 / 0.0\,s \\
  & Gaussian $4\sigma$ / IF / LOF & 0.0000 & 0.983--0.995 & 0.0000 & 0.0000 & $\le$0.0131 & --- \\
 \midrule
 \multirow{5}{*}{\shortstack[l]{Google/MainOne (2018)\\1,267 / 214,299 ($v_{\mathrm{valley}}=1.0$)}}
- & Q-ACI (Ours) & \textbf{1.0000} & 0.9635 & \textbf{0.1400} & \textbf{0.2457} & 0.1885 & 0 / 0.0\,s \\
- & Naive ACI & 0.0110 & 0.9866 & 0.0049 & 0.0068 & 0.1282 & 0 / 0.0\,s \\
- & Static Conformal & 0.6685 & 0.9675 & 0.1089 & 0.1873 & \textbf{0.1901} & 0 / 0.0\,s \\
+ & Q-ACI (Ours) & \textbf{1.0000} & 0.9482 & 0.1030 & 0.1867 & 0.1854 & 0 / 0.0\,s \\
+ & Naive ACI & 0.0126 & 0.9898 & 0.0073 & 0.0092 & 0.1282 & 0 / 0.0\,s \\
+ & Static Conformal & 0.6685 & 0.9675 & \textbf{0.1089} & \textbf{0.1873} & \textbf{0.1901} & 0 / 0.0\,s \\
  & Isolation Forest & 0.0103 & 0.9913 & 0.0070 & 0.0083 & 0.1625 & 0 / 0.0\,s \\
  & Gaussian $4\sigma$ / LOF & 0.0000 & 0.986--0.999 & 0.0000 & 0.0000 & $\le$0.1901 & --- \\
 \midrule
 \multirow{6}{*}{\shortstack[l]{Verizon/CF (2019)\\23,845 / 110,818 ($v_{\mathrm{valley}}=1.0$)}}
- & Q-ACI (Ours) & 0.9041 & 0.9439 & 0.8153 & 0.8574 & 0.8085 & 0 / 0.0\,s \\
- & Naive ACI & 0.0355 & 0.9932 & 0.5882 & 0.0670 & 0.6579 & 65 / 0.0\,s \\
+ & Q-ACI (Ours) & 0.5518 & 0.9248 & 0.6679 & 0.6043 & 0.6981 & 0 / 0.0\,s \\
+ & Naive ACI & 0.0320 & 0.9958 & 0.6776 & 0.0611 & 0.6579 & 65 / 0.0\,s \\
  & Static Conformal & \textbf{0.9592} & 0.9414 & 0.8178 & \textbf{0.8828} & \textbf{0.8460} & 0 / 0.0\,s \\
  & Isolation Forest & 0.5513 & 0.9695 & \textbf{0.8319} & 0.6631 & 0.7925 & 0 / 0.0\,s \\
  & LOF & 0.0024 & 0.9863 & 0.0455 & 0.0045 & 0.4087 & 31,521 / 27.0\,s \\
  & Gaussian $4\sigma$ & 0.0000 & 1.0000 & 0.0000 & 0.0000 & 0.8460 & --- \\
 \midrule
 \multirow{6}{*}{\shortstack[l]{Rostelecom (2020)\\82,693 / 120,000 ($v_{\mathrm{origin}}=0.955$)}}
- & Q-ACI (Ours) & 0.6415 & 0.9778 & 0.9846 & 0.7768 & \textbf{0.9789} & 2 / 0.0\,s \\
- & Naive ACI & 0.0129 & 0.9904 & 0.7472 & 0.0253 & 0.9127 & 2 / 0.0\,s \\
+ & Q-ACI (Ours) & 0.3727 & 0.9685 & 0.9635 & 0.5375 & 0.9527 & 2 / 0.0\,s \\
+ & Naive ACI & 0.0118 & 0.9932 & 0.7950 & 0.0233 & 0.9127 & 2 / 0.0\,s \\
  & Static Conformal & \textbf{0.7697} & 0.9739 & \textbf{0.9849} & \textbf{0.8641} & \textbf{0.9789} & 2 / 0.0\,s \\
  & Isolation Forest & 0.4404 & 0.9664 & 0.9668 & 0.6051 & 0.9469 & 2 / 0.0\,s \\
  & LOF & 0.0348 & 0.9557 & 0.6351 & 0.0660 & 0.9161 & 1,113 / 0.0\,s \\
@@ -442,23 +423,23 @@ Incident (GT Attacks / Eval) & Method & Recall & Bg.\ Suppr. & Precision & F1 & 
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{figures/fig5_real_incidents.pdf}
-\caption{Replay of four recorded RIPE RIS rrc00 incidents. Shaded regions mark incident onset; curves track Q-ACI vs.\ Naive ACI decision quantiles $q_t$. Naive ACI collapses across all four incidents (0.0\%--3.6\% recall), while Q-ACI leads all methods in F1 on Route~53 (2018) and Google/MainOne (2018, 100\% recall) and sustains 25.5$\times$--49.7$\times$ higher recall than Naive ACI during Verizon (2019) and Rostelecom (2020).}\label{fig:real_incidents}
+\caption{Replay of four recorded RIPE RIS rrc00 incidents ($\gamma = 0.005$). Shaded regions mark incident onset; curves track Q-ACI vs.\ Naive ACI decision quantiles $q_t$. Naive ACI collapses across all four incidents (1.2\%--10.0\% recall), while Q-ACI achieves 100\% recall on Route~53 (2018) and Google/MainOne (2018) and sustains 17.2$\times$--31.6$\times$ higher recall than Naive ACI during Verizon (2019) and Rostelecom (2020).}\label{fig:real_incidents}
 \end{figure*}
 
-On Route~53 (2018), only 10 hijack announcements occur among 50,684 updates. Pre-incident warmup observes covering \texttt{/23} supernets from AS16509, so every AS10297 announcement triggers $v_{\mathrm{origin}}=1$ ($d_{\mathrm{shift}}=0.693$, mean score $0.6084$). Q-ACI catches 8/10 at 0-update latency while suppressing 98.80\% of background churn, achieving the highest F1 ($0.0256$) and AUPRC ($0.0150$) of any method; Naive ACI, Gaussian $4\sigma$, Isolation Forest, and LOF all register 0.0\% recall.
+On Route~53 (2018), only 10 hijack announcements occur among 50,684 updates. Pre-incident warmup observes covering \texttt{/23} supernets from AS16509, so every AS10297 announcement triggers $v_{\mathrm{origin}}=1$ ($d_{\mathrm{shift}}=0.693$, mean score $0.6084$). Q-ACI detects all 10/10 at 0-update latency with the highest AUPRC ($0.0154$) while suppressing 94.26\% of background churn; Naive ACI catches 1/10 (10.0\%), and Gaussian $4\sigma$, Isolation Forest, and LOF all register 0.0\% recall.
 
-On Google/MainOne (2018), all 1,267 leaked announcements trigger $v_{\mathrm{valley}}=1$ (mean score $0.5961$). Q-ACI detects 100.0\% (1,267/1,267) at 0-update latency with 96.35\% background suppression and the highest F1 ($0.2457$), outperforming Static Conformal (66.85\% recall, 0.1873 F1) while Naive ACI (1.10\%), Isolation Forest (1.03\%), Gaussian $4\sigma$ (0.0\%), and LOF (0.0\%) fail.
+On Google/MainOne (2018), all 1,267 leaked announcements trigger $v_{\mathrm{valley}}=1$ (mean score $0.5961$). Q-ACI detects 100.0\% (1,267/1,267) at 0-update latency with 94.82\% background suppression (F1 $0.1867$), exceeding Static Conformal's recall (66.85\%) by 33.15 points while Naive ACI (1.26\%), Isolation Forest (1.03\%), Gaussian $4\sigma$ (0.0\%), and LOF (0.0\%) fail.
 
-During the Verizon/Cloudflare (2019) and Rostelecom (2020) storms (23.8k and 82.7k attack announcements), Naive ACI collapses to 3.55\% and 1.29\% recall, and skewed background scores drive Gaussian $4\sigma$ to $\mu + 4\sigma = 0.954$ (0.0\% recall). Q-ACI alerts within 0--2 updates (0.0~s) and sustains 25.5$\times$ higher recall than Naive ACI on Verizon (90.41\% recall, 0.8574 F1, 94.39\% churn suppression) and 49.7$\times$ higher recall on Rostelecom (64.15\% recall, 0.7768 F1, 98.46\% precision, 0.9789 AUPRC). Because warmup spans only 10--15 minutes prior to onset (zero multi-month drift), Static Conformal retains a small edge on Verizon ($0.8828$ vs.\ $0.8574$ F1) and Rostelecom ($0.8641$ vs.\ $0.7768$ F1), whereas Q-ACI remains protected against both multi-year drift and burst collapse.
+During the Verizon/Cloudflare (2019) and Rostelecom (2020) storms (23.8k and 82.7k attack announcements), Naive ACI collapses to 3.20\% and 1.18\% recall, and skewed background scores push Gaussian $4\sigma$ cutoffs to $0.766$ (Verizon) and $0.954$ (Rostelecom), yielding 0.0\% recall. Q-ACI alerts within 0--2 updates (0.0~s) and sustains 17.2$\times$ higher recall than Naive ACI on Verizon (55.18\% recall, 0.6043 F1, 0.6981 AUPRC) and 31.6$\times$ higher recall on Rostelecom (37.27\% recall, 96.35\% precision, 0.9527 AUPRC). On these two short-horizon bursts, Static Conformal retains higher recall (95.9\% and 77.0\%) because warmup spans only 10--15 minutes directly prior to onset (zero multi-month drift), whereas high natural CAIDA background valley rates (9.7\% in Verizon and 31.7\% in Rostelecom) push $F_{\mathrm{out}}$ above $0.65$, letting moderate-score attack updates enter the strict FIFO window mid-storm.
 
 \subsection{Synthetic RouteLLM-232 Taxonomy Gating}
 
-On the controlled synthetic RouteLLM-232 taxonomy benchmark (1,145 unlabeled baseline announcements, $W = 1000, \alpha = 0.01, \gamma = 0.05$), batch BH gating alerts $k^* = 176$ of 232 events at threshold $(176/232)\cdot 0.01 = 0.007586$ (Figure~\ref{fig:routellm_evasion}a). All 172 malicious scenarios are flagged (50/50 subprefix hijacks, 40/40 exact-prefix hijacks, 50/50 route leaks, 32/32 AS-path poisonings), while 56/60 benign TE events remain dormant (93.33\% specificity, 4 FPs, empirical FDR 2.27\%, F1 0.9885). All 176 alerted events tie at the discrete granularity floor $p_t = 1/(1000+1) = 0.000999$, and the step-up rule halts at rank~177 ($p_{(177)} = 0.01898 > 0.00763$). Against a paired local agentic triage pipeline averaging 17,290.4 LLM tokens per alert (\texttt{qwen3.8-27b}), zero-token gating saves 24.14\% of tokens on this 74\%-malicious benchmark (968k tokens) and 98.77\% on the unfiltered 120k live stream (1.97B tokens across 115,161 announcements).
+On the controlled synthetic RouteLLM-232 taxonomy benchmark (1,145 unlabeled baseline announcements, $W = 1000, \alpha = 0.01, \gamma = 0.005$), batch BH gating alerts $k^* = 176$ of 232 events at threshold $(176/232)\cdot 0.01 = 0.007586$ (Figure~\ref{fig:routellm_evasion}a). All 172 malicious scenarios are flagged (50/50 subprefix hijacks, 40/40 exact-prefix hijacks, 50/50 route leaks, 32/32 AS-path poisonings), while 56/60 benign TE events remain dormant (93.33\% specificity, 4 FPs, empirical FDR 2.27\%, F1 0.9885). All 176 alerted events tie at the discrete granularity floor $p_t = 1/(1000+1) = 0.000999$, and the step-up rule halts at rank~177 ($p_{(177)} = 0.01898 > 0.00763$). Overall alert suppression reaches 24.14\% (56/232) on this 74\%-malicious benchmark and 95.98\% (110,528/115,161) on the unfiltered 2026 collector stream.
 
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{figures/fig7_routellm_and_evasion.pdf}
-\caption{(a)~Synthetic RouteLLM-232 taxonomy gating: 172/172 malicious scenarios trigger alerts while 56/60 benign TE events remain dormant. (b)~Evasive valley-free tests: SplitMix64 $d_{\mathrm{shift}}$ lifts AUPRC from random chance (0.167) to 0.376 on authorized-origin diversions (Attack~A), whereas Attack~B shows the passive-telemetry blind spot on 1-hop valley-free detours.}\label{fig:routellm_evasion}
+\caption{(a)~Synthetic RouteLLM-232 taxonomy gating: 172/172 malicious scenarios trigger alerts while 56/60 benign TE events remain dormant (95.98\% churn suppressed on the 115k live stream). (b)~Evasive valley-free tests: SplitMix64 $d_{\mathrm{shift}}$ lifts AUPRC from random chance (0.167) to 0.367 on authorized-origin diversions (Attack~A), whereas Attack~B shows the passive-telemetry blind spot on 1-hop valley-free detours.}\label{fig:routellm_evasion}
 \end{figure*}
 
 \section{Comparison with Base Papers and State of the Art}\label{sec:comparison}
@@ -466,7 +447,7 @@ On the controlled synthetic RouteLLM-232 taxonomy benchmark (1,145 unlabeled bas
 Table~\ref{tab:sota_compare} separates our identical-testbed re-implementations on the Combined Drift+Burst benchmark from published base-paper metrics (marked with an asterisk, $*$), which reflect distinct datasets, training protocols, and hardware.
 
 \begin{table*}[t]
-\caption{Comparison with re-implemented streaming baselines (identical Combined Drift+Burst benchmark, 10 seeds) and published base papers ($*$: figures reported in original publications on different datasets and splits).}\label{tab:sota_compare}
+\caption{Comparison with re-implemented streaming baselines (identical Combined Drift+Burst benchmark, 10 seeds, $W=500, \gamma=0.005$) and published base papers ($*$: figures reported in original publications on different datasets and splits).}\label{tab:sota_compare}
 \footnotesize
 \setlength{\tabcolsep}{4pt}
 \begin{tabular*}{\textwidth}{@{\extracolsep\fill}llccccl}
@@ -476,12 +457,11 @@ System & Evaluation Basis & Training Cost & Throughput & Recall & F1 & Drift / B
 \multicolumn{7}{l}{\textit{Identical-Testbed Re-Implementations (Combined Drift + 500-Burst, RIPE RIS rrc00 + CAIDA, 10 seeds)}} \\
 Gaussian $4\sigma$ & Same RIPE/CAIDA & None & $>$20k ups/s & 0.000 & 0.000 & No / No \\
 LOF~\cite{breunig2000lof} & Same RIPE/CAIDA & Local fit & $\sim$3k ups/s & 0.014 & 0.028 & No / No \\
-Naive ACI~\cite{gibbs2021adaptive} & Same RIPE/CAIDA & None & $\sim$15k ups/s & 0.050 & 0.103 & Yes / No \\
+Naive ACI~\cite{gibbs2021adaptive} & Same RIPE/CAIDA & None & $\sim$17k ups/s & 0.029 & 0.069 & Yes / No \\
 Isolation Forest~\cite{liu2008isolation} & Same RIPE/CAIDA & Tree fit & $\sim$6k ups/s & 0.385 & 0.487 & Partial / No \\
-Static Conformal & Same RIPE/CAIDA & None & $\sim$15k ups/s & 1.000 & 0.796 & No / Yes \\
-SieveBGP (Open) & Same RIPE/CAIDA & Zero & 16.0k ups/s & 1.000 & 0.911 & Yes / Yes \\
-SieveBGP (Open+KS) & Same RIPE/CAIDA & Zero & 16.0k ups/s & 1.000 & 0.968 & Yes / Yes \\
-SieveBGP (Closed) & Same RIPE/CAIDA & Zero & 16.0k ups/s & 1.000 & \textbf{0.988} & Yes / Yes \\
+Static Conformal & Same RIPE/CAIDA & None & $\sim$17k ups/s & 1.000 & 0.796 & No / Yes \\
+SieveBGP (Open) & Same RIPE/CAIDA & Zero & 17.7k ups/s & 1.000 & 0.987 & Yes / Yes \\
+SieveBGP (Closed) & Same RIPE/CAIDA & Zero & 17.7k ups/s & 1.000 & \textbf{0.988} & Yes / Yes \\
 \midrule
 \multicolumn{7}{l}{\textit{Published Base Papers ($*$ metrics reported by original authors on distinct datasets/protocols)}} \\
 BEAM~\cite{beam2024usenix} & RouteViews ($>$11B)* & $\sim$65\,h*\textsuperscript{a} & Offline/batch* & --- & $>$0.90* & Static cutoff* \\
@@ -495,30 +475,30 @@ RouteLLM~\cite{routellm2026} & 13 mailing lists* & LLM prompts* & Offline LLM* &
 \par\noindent{\scriptsize $^{\mathrm{a}}$65\,h average BEAM graph retraining time measured in Zhao et al.~\cite{zhao2025bgpshield}. $^{\mathrm{b}}$RouteLLM reports 87.13\% incident mining recall and 94.65\% anomaly classification metric across its mailing-list corpus~\cite{routellm2026}.}
 \end{table*}
 
-On the identical Combined Drift+Burst suite, safe open-loop SieveBGP gains $+0.1147$ absolute F1 ($+14.4\%$ relative) over Static Conformal by cutting drift FPR from 21.8\% to 9.5\%, $+0.4239$ ($+87.1\%$) over Isolation Forest, and $+0.8075$ ($+783\%$) over Naive ACI. Adding storm-suspended KS promotion raises open-loop F1 to $0.9683$ ($+21.7\%$ over Static Conformal), and closed-loop feedback reaches $0.9883$ F1 ($+24.2\%$ over Static Conformal) at 1.2\% drift FPR. Methodologically, SieveBGP removes the GPU and LLM training requirements of BEAM~\cite{beam2024usenix}, BGPShield~\cite{zhao2025bgpshield}, and GAAE~\cite{wang2026largescale} while addressing online threshold recalibration under attack bursts. Two fairness caveats apply: BEAM, BGPShield, GAAE, and CloudTrie were not re-executed on our MRT dumps due to unavailable weights or training pipelines, and Tables~\ref{tab:sixyear} and~\ref{tab:real_incidents} note where Naive ACI gains higher precision on sparse non-burst CAIDA-noisy streams and where Static Conformal holds a narrow margin on short stationary storms.
+On the identical Combined Drift+Burst suite, open-loop SieveBGP gains $+0.1906$ absolute F1 ($+23.9\%$ relative) over Static Conformal by cutting drift FPR from 21.8\% to 1.1\%, $+0.4998$ over Isolation Forest, and $+0.9171$ over Naive ACI by blocking window poisoning. Closed-loop feedback reaches $0.9883$ F1 at exact nominal 1.0\% drift FPR. Methodologically, SieveBGP removes the GPU and LLM training requirements of BEAM~\cite{beam2024usenix}, BGPShield~\cite{zhao2025bgpshield}, and GAAE~\cite{wang2026largescale} while addressing online threshold recalibration under attack bursts. Two fairness caveats apply: BEAM, BGPShield, GAAE, and CloudTrie were not re-executed on our MRT dumps due to unavailable weights or training pipelines, and Tables~\ref{tab:sixyear} and~\ref{tab:real_incidents} report where Naive ACI attains higher precision on sparse non-burst CAIDA-noisy streams and where Static Conformal holds higher recall on short stationary storms.
 
 \section{Ablation Study and Adversarial Stress Tests}\label{sec:ablation}
 
 \subsection{Component Ablations and Sensitivity}
 
-Table~\ref{tab:ablation} and Figure~\ref{fig:ablation}a--b report five-seed ablations and hyperparameter sweeps on Combined Drift + 500-Burst.
+Table~\ref{tab:ablation} and Figure~\ref{fig:ablation}a--b report five-seed ablations and hyperparameter sweeps on Combined Drift + 500-Burst (matching Exp.~3 at $W=500, \alpha=0.01, \gamma=0.005$).
 
 \begin{table*}[t]
-\caption{Nine-variant component ablation on Combined Covariate Drift + 500-Burst (5 seeds, $W=1000, \alpha=0.01, \gamma=0.05$).}\label{tab:ablation}
+\caption{Nine-variant component ablation on Combined Covariate Drift + 500-Burst (5 seeds, $W=500, \alpha=0.01, \gamma=0.005$).}\label{tab:ablation}
 \footnotesize
 \setlength{\tabcolsep}{4pt}
 \begin{tabular*}{\textwidth}{@{\extracolsep\fill}lccccc}
 \toprule
 Variant & Drift FPR & Burst Rec. & Probe Rec. & Empirical FDR & Overall F1 \\
 \midrule
-Full Q-ACI (Closed-Loop) & 0.0120 & 1.0000 & 1.0000 & 0.0231 & \textbf{0.9883} \\
-Q-ACI (Open + KS Promotion) & 0.0330 & 1.0000 & 1.0000 & 0.0614 & 0.9683 \\
-Full Q-ACI (Open-Loop Default) & 0.0950 & 1.0000 & 1.0000 & 0.1641 & 0.9106 \\
-w/o Quarantine (= Naive ACI) & 0.0200 & 0.0436$\pm$0.0017 & 0.1200 & 0.4185$\pm$0.0073 & 0.0930$\pm$0.0027 \\
-w/o $\alpha_t$ Freeze on Quarantine & 0.0950 & 1.0000 & 1.0000 & 0.1641 & 0.9106 \\
-w/o CAIDA Valley ($v_{\mathrm{valley}}$) & 0.0950 & 0.7900$\pm$0.0055 & 0.7960$\pm$0.0261 & 0.1990$\pm$0.0014 & 0.7957$\pm$0.0042 \\
-w/o Origin Check ($v_{\mathrm{origin}}$) & 0.0950 & 0.7204$\pm$0.0122 & 0.7040$\pm$0.0329 & 0.2146$\pm$0.0021 & 0.7507$\pm$0.0059 \\
-w/o Loop/Bogon Check ($v_{\mathrm{loop}}$) & 0.0950 & 0.9020 & 0.9800 & 0.1776 & 0.8636 \\
+Full Q-ACI (Closed-Loop) & 0.0100 & 1.0000 & 1.0000 & 0.0231 & \textbf{0.9883} \\
+Full Q-ACI (Open-Loop, $k=3.0$) & 0.0110 & 1.0000 & 1.0000 & 0.0265 & 0.9865 \\
+Tukey Inner Fence ($k=1.5$) & 0.0110 & 1.0000 & 1.0000 & 0.0265 & 0.9865 \\
+w/o $\alpha_t$ Freeze on Quarantine & 0.0110 & 1.0000 & 1.0000 & 0.0265 & 0.9874 \\
+w/o Quarantine (= Naive ACI) & 0.0110 & 0.0232$\pm$0.0023 & 0.1200 & 0.4216$\pm$0.0160 & 0.0608$\pm$0.0038 \\
+w/o CAIDA Valley ($v_{\mathrm{valley}}$) & 0.0110 & 0.7540$\pm$0.0028 & 0.7480$\pm$0.0110 & 0.0320$\pm$0.0001 & 0.8471$\pm$0.0011 \\
+w/o Origin Check ($v_{\mathrm{origin}}$) & 0.0110 & 0.5084$\pm$0.0026 & 0.5480$\pm$0.0110 & 0.0439$\pm$0.0001 & 0.6676$\pm$0.0014 \\
+w/o Loop/Bogon Check ($v_{\mathrm{loop}}$) & 0.0110 & 0.9020 & 0.9800 & 0.0288 & 0.9398 \\
 w/o Embedding ($d_{\mathrm{shift}}$)$^{\dagger}$ & 0.0000 & 1.0000 & 1.0000 & 0.0000 & 1.0000 \\
 \botrule
 \end{tabular*}
@@ -529,32 +509,32 @@ w/o Embedding ($d_{\mathrm{shift}}$)$^{\dagger}$ & 0.0000 & 1.0000 & 1.0000 & 0.
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{figures/fig6_ablation_and_sensitivity.pdf}
-\caption{Ablation, hyperparameter sensitivity, and verifier-noise analysis (5 seeds). (a)~Component ablation on Combined Drift+Burst confirming quarantine is load-bearing (F1 drops from 0.911 to 0.093 without it). (b)~Sensitivity across $W$, $\gamma$, and $\alpha$ maintaining 100\% burst/probe recall across all tested settings. (c)~External verifier contamination phase transition crossing $\eta_{\mathrm{crit}} = \alpha W / N_{\mathrm{burst}} = 0.02$.}\label{fig:ablation}
+\caption{Ablation, hyperparameter sensitivity, and verifier-noise analysis (5 seeds, $W=500, \gamma=0.005$). (a)~Component ablation on Combined Drift+Burst showing F1 dropping from 0.987 to 0.061 without quarantine. (b)~Sensitivity across $W$, $\gamma$, and $\alpha$ maintaining 100\% burst/probe recall and F1 $\in [0.943, 0.991]$ across all tested settings. (c)~External verifier contamination phase transition across $\eta_{\mathrm{crit}} = \alpha W / N_{\mathrm{burst}} = 0.02$.}\label{fig:ablation}
 \end{figure*}
 
-Removing quarantine drops F1 from 0.9106 to 0.0930 ($-0.8176$) and burst recall from 100\% to 4.36\%. Enabling storm-suspended KS drift promotion cuts open-loop drift FPR from 9.5\% to 3.3\% (F1 $0.9683$), while closed-loop verification lowers it further to 1.2\% (F1 $0.9883$). Disabling conditional $\alpha_t$ freezing yields identical F1 on high-amplitude bursts, yet targeted post-burst mid-tail probe tests verify that freezing preserves $\alpha_t = 0.010$ and 70\% borderline recall versus $\alpha_t \to 0.0031$ and 50\% recall without freezing. Dropping $v_{\mathrm{origin}}$, $v_{\mathrm{valley}}$, or $v_{\mathrm{loop}}$ reduces burst recall to 72.0\%, 79.0\%, and 90.2\%, respectively. Removing $d_{\mathrm{shift}}$ eliminates drift FPR (F1 1.000) on structurally invalid attacks because those injections trigger binary flags while benign drift perturbs only $d_{\mathrm{shift}}$; Section~\ref{sec:evasion} quantifies why $d_{\mathrm{shift}}$ remains necessary against evasive paths. Across $W \in \{250, 500, 1000, 2000\}$, $\gamma \in \{0.005, 0.01, 0.05, 0.10\}$, and $\alpha \in \{0.005, 0.01, 0.02, 0.05\}$, Q-ACI retains 100\% burst and probe recall in every configuration with F1 rising smoothly from 0.7586 ($W = 250$) to 0.9136 ($W = 2000$).
+Removing quarantine drops F1 from 0.9865 to 0.0608 ($-0.9257$) and burst recall from 100\% to 2.32\%. Although Tukey's inner ($k=1.5$) and outer ($k=3.0$) fences score identically on Exp.~3, our diagnostic sweep showed $k=1.5$ self-truncates on stationary $\mathrm{Beta}(0.5, 3)$ streams (6.16\% FPR vs.\ 1.26\% for $k=3.0$) and degrades Exp.~1 Epoch~2 to 0.569 F1 (vs.\ 0.946 for $k=3.0$), confirming the canonical outer fence $k=3.0$. Similarly, while high-amplitude bursts in Exp.~3 are insensitive to $\alpha_t$ freezing, our five-seed post-burst mid-tail probe test ($\mathrm{Beta}(0.5, 3.0)$) confirms that freezing preserves $\alpha_t = 0.0100$ and $87.2\% \pm 28.6\%$ post-burst probe recall versus $\alpha_t = 0.0001$ and $34.8\% \pm 40.9\%$ recall without freezing. Dropping $v_{\mathrm{origin}}$, $v_{\mathrm{valley}}$, or $v_{\mathrm{loop}}$ reduces burst recall to 50.8\%, 75.4\%, and 90.2\%, respectively. Removing $d_{\mathrm{shift}}$ eliminates drift FPR (F1 1.000) on structurally invalid attacks because those injections trigger binary flags while benign drift perturbs only $d_{\mathrm{shift}}$; Section~\ref{sec:evasion} quantifies why $d_{\mathrm{shift}}$ remains necessary against evasive paths. Across $W \in \{250, 500, 1000, 2000\}$, $\gamma \in \{0.005, 0.01, 0.05, 0.10\}$, and $\alpha \in \{0.005, 0.01, 0.02, 0.05\}$, Q-ACI retains 100\% burst and probe recall in every setting with F1 in $[0.9426, 0.9910]$ and drift FPR in $[0.70\%, 4.60\%]$.
 
 \subsection{Evasive Attacks and Imperfect Verifier Stress Tests}\label{sec:evasion}
 
 We ran three adversarial tests over five seeds (Figures~\ref{fig:ablation}c and~\ref{fig:routellm_evasion}b):
 
 \begin{enumerate}
-    \item \emph{Valley-free authorized-origin diversion ($v_{\mathrm{origin}}=v_{\mathrm{valley}}=v_{\mathrm{loop}}=0$):} Using a baseline-known origin AS over a valley-free diverted path shifts $d_{\mathrm{shift}}$ from 0.5233 (benign) to $0.6516 \pm 0.0038$. With $d_{\mathrm{shift}}$ active, Q-ACI achieves $0.3770$ AUPRC (above $2.2\times$ random 0.1667) and $11.3\%$ recall at $\alpha = 0.01$; without $d_{\mathrm{shift}}$, recall drops to 0.0\% and AUPRC falls to 0.1667. Path hashing therefore supplies non-trivial signal where structural checks are blind, though passive telemetry alone cannot deliver high recall at 1\% FPR against authorized-origin diversions.
+    \item \emph{Valley-free authorized-origin diversion ($v_{\mathrm{origin}}=v_{\mathrm{valley}}=v_{\mathrm{loop}}=0$):} Using a baseline-known origin AS over a valley-free diverted path shifts $d_{\mathrm{shift}}$ from 0.5233 (benign) to $0.6516 \pm 0.0038$. With $d_{\mathrm{shift}}$ active, Q-ACI achieves $0.3666 \pm 0.0316$ AUPRC ($+0.200$ above random chance $0.1667$) and $5.0\% \pm 0.9\%$ recall at strict $\alpha = 0.01$ ($0.34\%$ FPR); without $d_{\mathrm{shift}}$, recall drops to 0.0\% and AUPRC falls to 0.1667. Path hashing therefore supplies measurable signal where structural checks are blind, though passive telemetry alone cannot deliver high recall at 1\% FPR against authorized-origin diversions.
     \item \emph{Stealthy 1-hop valley-free transit detour and prepending:} Consecutive prepending yields an exact $0.000000$ score delta by design. Inserting one valid valley-free transit hop produces $d_{\mathrm{shift}} = 0.3949 \pm 0.0072$, lower than natural inter-prefix churn ($0.5233$) because harmonic weighting anchors the origin AS, giving 0.0\% recall (0.1043 AUPRC). Cryptographic path authentication (ASPA/BGPsec) remains necessary to catch stealthy valley-free detours.
-    \item \emph{Imperfect external verifier phase transition:} On Combined Drift + 500-Burst ($W=1000, \alpha=0.01, N_{\mathrm{burst}}=500$), Proposition~\ref{prop:qaci} predicts onset of contamination at $\eta_{\mathrm{crit}} = \alpha W / N_{\mathrm{burst}} = 0.02$. Empirically (Figure~\ref{fig:ablation}c), tail-guarded closed-loop Q-ACI holds at 1.000 burst recall (0.9883 F1) at $\eta = 0.00$ and 0.9844 recall (0.9799 F1) right at the critical boundary $\eta = 0.02$, then fractures steeply past $\eta_{\mathrm{crit}}$ across $\eta = 0.05$ (0.7148 burst recall, 0.4160 probe recall, 0.8035 F1), $\eta = 0.10$ (0.6708 F1), $\eta = 0.25$ (0.3687 F1), and $\eta = 0.50$ (0.2515 F1). Closed-loop deployment must therefore maintain verifier false-negative rates at or below $\alpha W / N_{\mathrm{burst}}$.
+    \item \emph{Imperfect external verifier phase transition:} On Combined Drift + 500-Burst ($W=1000, \alpha=0.01, N_{\mathrm{burst}}=500$), Proposition~\ref{prop:qaci} predicts contamination onset near $\eta_{\mathrm{crit}} = \alpha W / N_{\mathrm{burst}} = 0.02$. Empirically (Figure~\ref{fig:ablation}c), closed-loop Q-ACI holds 1.000 burst recall (0.9874 F1) at $\eta = 0.00$, begins degrading at $\eta = 0.02$ ($0.9324 \pm 0.094$ burst recall, $0.7760 \pm 0.307$ probe recall, $0.9429$ F1), and falls sharply across $\eta = 0.05$ ($0.5768$ burst recall, $0.1840$ probe recall, $0.6903$ F1), $\eta = 0.10$ ($0.5365$ F1), $\eta = 0.25$ ($0.3109$ F1), and $\eta = 0.50$ ($0.1891$ F1). Closed-loop deployments must therefore maintain verifier false-negative rates below $\alpha W / N_{\mathrm{burst}}$.
 \end{enumerate}
 
 \section{Discussion}\label{sec:discussion}
 
-SieveBGP's resilience comes from decoupling extreme-outlier isolation from gradual drift adaptation while preventing right-censoring window collapse. The upper-tail octile Tukey fence isolates sustained bursts on zero-inflated score distributions, the one-sided error ceiling ($\alpha_t \le \alpha$) and censoring-aware tail-rank guard prevent the clean window from self-truncating on long stationary feeds, and deterministic verifier feedback (or optional storm-suspended KS promotion) re-anchors the window after benign regime shifts. At 16,015 updates/s end-to-end (23,713 updates/s in memory) on a single CPU core, the engine exceeds typical RIPE RIS collector rates (50--500 updates/s) and suppresses 98.77\% of unfiltered live churn before downstream LLM or Batfish~\cite{brown2023batfish} verification runs.
+SieveBGP's resilience comes from a minimal separation of concerns: strict finite-$W$ FIFO admission with standard two-sided Gibbs--Cand{\`e}s adaptation ($\gamma = 0.005$) tracks gradual upward and downward routing drift cleanly, while Tukey's outer fence isolates extreme attack bursts before they can poison the calibration window. In isolated profiling, the engine reaches 17,697 updates/s end-to-end (28,226 updates/s in memory; 3.27~$\mu$s per Q-ACI step), and full-stream replay over 115,161 unfiltered collector announcements sustains 9,412 updates/s while suppressing 95.98\% of live churn, well above typical RIPE RIS collector rates (50--500 updates/s).
 
-SieveBGP meets our core design targets for zero-training throughput, burst-poisoning immunity, multi-year drift adaptation, and zero-token boundary isolation. At the same time, our results confirm that strict finite-sample $\mathrm{FDR} \le \alpha$ control is not achieved universally on raw non-stationary BGP streams: empirical FDR reaches 2.27\% on the synthetic taxonomy corpus, 2.31\% under closed-loop combined drift+burst, and rises on unfiltered annual dumps where CAIDA graph incompleteness inflates natural valley flags. Treating SieveBGP as an empirically bounded conformal pre-gate rather than a distribution-free FDR oracle matches the observed evidence.
+SieveBGP meets our core design targets for zero-training throughput, burst-poisoning immunity, bidirectional drift adaptation, and collector-level churn suppression. At the same time, our results confirm that strict finite-sample $\mathrm{FDR} \le \alpha$ control is not achieved universally on raw non-stationary BGP streams: empirical FDR reaches 2.27\% on the synthetic taxonomy corpus, 2.31\%--2.65\% under combined drift+burst, and rises on unfiltered annual dumps where CAIDA graph incompleteness inflates natural valley flags. Treating SieveBGP as an empirically bounded conformal pre-gate rather than a distribution-free FDR oracle matches the observed evidence.
 
-Four limitations bound deployment scope. First, CAIDA serial-2 graphs omit hidden sibling links and regional peering policies, producing 3.7\%--19.4\% natural valley rates (and 89.7\% during the 2023 AS44393 peer anomaly); fusing PeeringDB or RPKI ASPA feeds would lower background noise. Second, unsupervised scalar KS promotion cannot reliably distinguish genuine benign shift from sustained moderate-score route leaks, which is why our open-loop default disables it and relies on verifier-assisted closed-loop admission for full drift recovery. Third, passive origin-anchored hashing cannot catch valley-free 1-hop transit detours (Attack~B). Fourth, the 120k live stream reflects a single-peer refresh (85.4\% AS204092), and the 232-incident taxonomy suite is a controlled synthetic CAIDA construction rather than the raw mailing-list records of~\cite{routellm2026}; multi-collector evaluation across RouteViews and additional RIS vantage points remains needed.
+Five limitations bound deployment scope. First, CAIDA serial-2 graphs omit hidden sibling links and regional peering policies, producing 3.7\%--19.4\% natural valley rates (and 89.7\% during the 2023 AS44393 peer anomaly), and our relationship-count tier rule (Eq.~\eqref{eq:tier}) can mislabel regional transit ASes whose upstream links are unobserved in CAIDA as Tier-1; fusing PeeringDB or RPKI ASPA feeds would sharpen both relationship and tier fidelity. Second, when pre-incident background valley rates are already very high (9.7\% in Verizon 2019, 31.7\% in Rostelecom 2020), $F_{\mathrm{out}}$ rises above $0.65$ and admits moderate-score storm updates into $\mathcal{W}_t$; similarly, on distributions with a flat upper-quartile plateau ($Q_{0.875} \approx Q_{0.75}$), $s_{\mathrm{up}}$ could shrink prematurely. Third, passive origin-anchored hashing with power-of-two degree buckets cannot catch valley-free 1-hop transit detours (Attack~B). Fourth, discrete $1/(W+1)$ floor ties slightly compress open-loop AUPRC in Exp.~1 Epoch~2 ($0.9061$ vs.\ $1.0000$ raw score). Fifth, the 120k live stream reflects a single-peer refresh (85.4\% AS204092), and the 232-incident taxonomy suite is a controlled synthetic CAIDA construction rather than the raw mailing-list records of~\cite{routellm2026}; multi-collector evaluation across RouteViews and additional RIS vantage points remains needed.
 
 \section{Conclusion and Future Work}\label{sec:conclusion}
 
-We analyzed the calibration conflict between routing drift and burst poisoning in streaming BGP anomaly detection and introduced SieveBGP, a zero-training gating engine built on SplitMix64 harmonic path hashing, strict zero-valley CAIDA Gao--Rexford validation, and parameter-minimal Quarantined Adaptive Conformal Inference. Across ten-seed drift and burst benchmarks, a contiguous six-year (2021--2026) RIPE RIS and CAIDA archive, four historical BGP incidents, and adversarial stress tests, Q-ACI prevents naive ACI burst collapse and right-censoring window truncation while running at 16,015 updates/s on a single CPU core. Future work will examine weighted non-exchangeable conformal quantiles~\cite{barber2023conformal}, integrate live RPKI/ASPA validation into the non-conformity score to address valley-free detours, and add multi-prefix spatial correlation to distinguish global routing storms from benign regime shifts in open-loop operation.
+We analyzed the calibration conflict between routing drift and burst poisoning in streaming BGP anomaly detection and introduced SieveBGP, a zero-training gating engine built on SplitMix64 harmonic path hashing, strict zero-valley CAIDA Gao--Rexford validation, and two-branch Quarantined Adaptive Conformal Inference. Across ten-seed drift and burst benchmarks, a contiguous six-year (2021--2026) RIPE RIS and CAIDA archive, four historical BGP incidents, and adversarial stress tests, Q-ACI prevents naive ACI burst collapse while preserving bidirectional finite-window drift adaptation at 17,697 updates/s end-to-end (9,412 updates/s full-stream replay) on a single CPU core. Future work will examine weighted non-exchangeable conformal quantiles~\cite{barber2023conformal}, integrate live RPKI/ASPA validation into the non-conformity score to address valley-free detours, and incorporate multi-prefix spatial correlation to improve storm-time fence separation when background CAIDA noise is elevated.
 
 \backmatter
 
@@ -563,7 +543,7 @@ We thank the RIPE NCC Routing Information Service (RIS) and the Center for Appli
 
 \section*{Declarations}
 
-\begin{itemize}
+\begin{itemize}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}
     \item \textbf{Data availability:} RIPE RIS rrc00 MRT dumps (2018--2026) and CAIDA serial-2 files are publicly available at \url{https://data.ris.ripe.net/rrc00/} and \url{https://publicdata.caida.org/datasets/as-relationships/serial-2/}. Exact URLs and SHA-256 digests are included in \texttt{scripts/download\_public\_datasets.py}.
     \item \textbf{Code availability:} Source code, unit tests, experiment runners, and figure scripts are publicly available at \url{https://github.com/ApatheticMioz/route-aegis}.
     \item \textbf{Conflict of interest:} The authors declare no competing financial or non-financial interests.
@@ -571,6 +551,6 @@ We thank the RIPE NCC Routing Information Service (RIS) and the Center for Appli
     \item \textbf{AI-assisted editing disclosure:} AI-assisted language tools were used in a limited capacity for grammatical refinement and editorial polishing of the final manuscript. All experimental design, code, statistical analyses, proofs, and conclusions are solely the work of the authors.
 \end{itemize}
 
-{\renewcommand{\bibfont}{\footnotesize}\setlength{\bibsep}{1.5pt plus 0.3pt}\let\burl\url\bibliography{references}}
+{\renewcommand{\bibfont}{\footnotesize\linespread{0.90}\selectfont}\setlength{\bibsep}{0pt plus 0.2pt}\let\burl\url\bibliography{references}}
 
 \end{document}
