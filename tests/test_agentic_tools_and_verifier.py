@@ -33,8 +33,11 @@ from agentic_triage.tools.looking_glass_tool import LookingGlassTool
 from agentic_triage.tools.peeringdb_tool import PeeringDBTool
 from agentic_triage.tools.rpki_tool import RPKITool
 from agentic_triage.verifier.batfish_verifier import (
+    _BASELINE_INBOUND_POLICIES,
+    _BASELINE_OUTBOUND_POLICIES,
     BatfishDigitalTwinVerifier,
     ConfigParser,
+    _junos_spliced_import_policies,
     detect_loops,
     validate_syntax,
 )
@@ -505,6 +508,26 @@ class TestLookingGlassTool:
         unseen = live.query("193.0.0.0/19")
         assert unseen.exact_prefix_seen is False
         assert unseen.visibility_percentage == 0.0
+
+    def test_empty_rrcs_returns_graceful_fact(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import agentic_triage.tools.looking_glass_tool as lg_mod
+
+        live = LookingGlassTool(use_live=True)
+        monkeypatch.setattr(
+            lg_mod, "fetch_live_json", lambda *_a, **_kw: {"data": {"rrcs": {}}}
+        )
+        # Reachable service with zero RRC coverage must NOT raise: it should
+        # report the prefix as unseen (0% visibility, zero peers).
+        fact = live.query("193.0.0.0/19", as_path=[1, 2, 3])
+        assert isinstance(fact, LookingGlassFact)
+        assert fact.exact_prefix_seen is False
+        assert fact.visibility_percentage == 0.0
+        assert fact.total_peers_seeing == 0
+        assert fact.longest_as_path_len == 3
+        assert fact.shortest_as_path_len == 3
+        assert fact.observed_origin_asns == []
 
 
 # --------------------------------------------------------------------------- #
@@ -1198,3 +1221,117 @@ policy-options {
         assert meta.attached_in_policies == ["RP-IN-ISP1", "RP-IN-ISP2"]
         assert "if apply RP-ROGUE-GUARD then" in merged
         assert merged.count("if apply RP-ROGUE-GUARD then") == 2
+
+
+# --------------------------------------------------------------------------- #
+# 9. JunOS spliced per-neighbor import policies (collateral-broadening helper)
+# --------------------------------------------------------------------------- #
+class TestJunOSSplicedImportPolicies:
+    """Unit tests for :func:`_junos_spliced_import_policies`.
+
+    This is the pure string-level helper that identifies every neighbor whose
+    ``import`` chain a candidate guard policy was spliced ahead of, returning
+    the synthesized ``~BGP_PEER_IMPORT_POLICY:default:<ip>/32~`` names that
+    Batfish uses for the per-neighbor import evaluation. It underpins the
+    collateral blackholing loop broadened in ``_verify_pybatfish`` (Item 5)
+    and is verified offline against the real tier2_transit baseline merge.
+    """
+
+    ANCHOR = "~BGP_PEER_IMPORT_POLICY:default:203.0.113.1/32~"
+    TRANSIT2 = "~BGP_PEER_IMPORT_POLICY:default:198.51.100.1/32~"
+    PEERS = "~BGP_PEER_IMPORT_POLICY:default:192.0.2.42/32~"
+
+    def test_guard_spliced_across_transit_and_peers_groups(self) -> None:
+        # A standalone JunOS guard (no candidate ``protocols``/``bgp`` section)
+        # is spliced ahead of every baseline import the merger touches
+        # (IMPORT-TRANSIT and IMPORT-PEERS, but not IMPORT-CUSTOMERS). The
+        # helper must return the three per-neighbor synthesized policies in
+        # ``protocols`` block order (Transit group before Peers).
+        baseline = TopologyManager().load_config("tier2_transit")
+        cand = _mk(
+            "routellm-junos-splice",
+            "juniper_junos",
+            "route_map",
+            JUNOS_GOOD_POLICY,
+        )
+        merged, meta = (
+            BatfishDigitalTwinVerifier._merge_candidate_into_baseline_detailed(
+                baseline, "juniper_junos", cand
+            )
+        )
+        new_guards = [
+            p
+            for p in meta.candidate_policies
+            if p not in _BASELINE_INBOUND_POLICIES["juniper_junos"]
+            and p not in _BASELINE_OUTBOUND_POLICIES["juniper_junos"]
+        ]
+        assert new_guards == ["IMPORT-ROGUE-GUARD"]
+        spliced = _junos_spliced_import_policies(merged, new_guards)
+        assert spliced == [self.ANCHOR, self.TRANSIT2, self.PEERS]
+
+    def test_no_guard_means_no_spliced_policies(self) -> None:
+        # A candidate that only modifies an existing baseline policy (no new
+        # guard) does not splice any neighbor, so the helper returns [].
+        baseline = TopologyManager().load_config("tier2_transit")
+        baseline_mod = """
+policy-options {
+  policy-statement IMPORT-TRANSIT {
+    term reject-bogon {
+      from {
+        route-filter 0.0.0.0/0 exact;
+      }
+      then reject;
+    }
+    term accept {
+      then accept;
+    }
+  }
+}
+"""
+        cand = _mk(
+            "routellm-junos-nosplice",
+            "juniper_junos",
+            "route_map",
+            baseline_mod,
+        )
+        merged, _meta = (
+            BatfishDigitalTwinVerifier._merge_candidate_into_baseline_detailed(
+                baseline, "juniper_junos", cand
+            )
+        )
+        assert _junos_spliced_import_policies(merged, []) == []
+        # The guard set is empty and no import list contains a guard name, so
+        # even passing the guard list yields no spliced neighbor.
+        assert _junos_spliced_import_policies(merged, ["IMPORT-ROGUE-GUARD"]) == []
+
+    def test_explicit_bgp_section_splice_is_detected(self) -> None:
+        # A candidate that supplies its own ``protocols { bgp { ... } }``
+        # attachment splices the guard only into the named group (Transit),
+        # not the Peers group, which retains the bare IMPORT-PEERS.
+        baseline = TopologyManager().load_config("tier2_transit")
+        cand = _mk(
+            "routellm-junos-explicit-bgp",
+            "juniper_junos",
+            "route_map",
+            JUNOS_GOOD_POLICY + "protocols {\n  bgp {\n    group Transit {\n"
+            "      import [ IMPORT-ROGUE-GUARD IMPORT-TRANSIT ];\n"
+            "    }\n  }\n}\n",
+        )
+        merged, meta = (
+            BatfishDigitalTwinVerifier._merge_candidate_into_baseline_detailed(
+                baseline, "juniper_junos", cand
+            )
+        )
+        new_guards = [
+            p
+            for p in meta.candidate_policies
+            if p not in _BASELINE_INBOUND_POLICIES["juniper_junos"]
+            and p not in _BASELINE_OUTBOUND_POLICIES["juniper_junos"]
+        ]
+        spliced = _junos_spliced_import_policies(merged, new_guards)
+        # The merger's first-occurrence ``replace`` splices only the first
+        # Transit neighbor (the anchor); the second Transit neighbor and
+        # Peers stay bare.
+        assert spliced == [self.ANCHOR]
+        assert self.TRANSIT2 not in spliced
+        assert self.PEERS not in spliced

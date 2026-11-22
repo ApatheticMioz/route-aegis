@@ -1,0 +1,172 @@
+% !TEX program = pdflatex
+% RouteAegis Agentic closed-loop architecture (IEEE figure*).
+% Clean margins inside every panel and zero header/subtitle overflow.
+\documentclass[tikz,border=3pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,backgrounds}
+
+% ---- muted, colourblind-safe palette ----
+\definecolor{slateA}{HTML}{556677}   \definecolor{slateF}{HTML}{F2F4F7}
+\definecolor{blueA}{HTML}{1F5FA8}    \definecolor{blueF}{HTML}{E6EFF9}
+\definecolor{amberA}{HTML}{8A6420}   \definecolor{amberF}{HTML}{F7EFE0}
+\definecolor{tealA}{HTML}{23796C}    \definecolor{tealF}{HTML}{DEF0EC}
+\definecolor{greenA}{HTML}{2E7D4F}   \definecolor{greenF}{HTML}{DFF0E4}
+\definecolor{neutA}{HTML}{55606B}    \definecolor{neutF}{HTML}{F5F6F8}
+\definecolor{purpA}{HTML}{5C5470}    \definecolor{purpF}{HTML}{EFEBF4}
+\definecolor{flow}{HTML}{2F353B}
+\definecolor{fb}{HTML}{9A6B15}
+
+\pgfkeys{
+  /tikz/boxN/.style={draw,rounded corners=1.5pt,line width=0.55pt,
+    inner sep=2.3pt,outer sep=0pt,align=center},
+  /tikz/tN/.style={boxN,font=\scriptsize},
+  /tikz/sN/.style={boxN,font=\fontsize{6.1}{7.2}\selectfont},
+  /tikz/hdTitle/.style={font=\fontsize{6.9}{7.9}\selectfont\bfseries,align=center,inner sep=0pt,outer sep=0pt},
+  /tikz/hdSub/.style={font=\fontsize{5.1}{6.0}\selectfont,align=center,inner sep=0pt,outer sep=0pt},
+  /tikz/pill/.style={fill=white,draw=none,rounded corners=1.2pt,
+    inner sep=1.2pt,outer sep=0pt,align=center,font=\fontsize{5.1}{6.1}\selectfont},
+}
+
+\begin{document}
+\begin{tikzpicture}[x=1cm,y=1cm,>=Stealth]
+
+% ================= invisible fixed canvas =================
+\path[use as bounding box] (0,0) rectangle (18.30,5.80);
+
+% ================= zone panels =================
+\draw[fill=slateF,draw=slateA!70,line width=0.65pt,rounded corners=2.5pt,dashed]
+  (0.05,0.15) rectangle (2.85,5.70);
+\draw[fill=blueF,draw=blueA!85,line width=0.75pt,rounded corners=2.5pt]
+  (3.65,0.15) rectangle (10.00,5.70);
+\draw[fill=neutF,draw=tealA!70,line width=0.75pt,rounded corners=2.5pt]
+  (10.30,0.15) rectangle (15.80,5.70);
+\draw[fill=greenF,draw=greenA!85,line width=0.75pt,rounded corners=2.5pt]
+  (16.25,0.15) rectangle (18.25,5.70);
+
+% ================= headers (generous side clearance) =================
+\node[hdTitle,text=slateA!90!black] at (1.45,5.42) {EVENT TRIGGER};
+\node[hdSub,text=slateA!90!black]   at (1.45,5.15) {EXTERNAL INTERFACE};
+\draw[slateA!40,line width=0.35pt] (0.22,4.96) -- (2.68,4.96);
+
+\node[hdTitle,text=blueA!90!black] at (6.82,5.42) {STAGE 1: GROUNDED TRIAGE \& SYNTHESIS};
+\node[hdSub]   at (6.82,5.15) {REGISTRY EVIDENCE + FILTER SYNTHESIS};
+\draw[blueA!45,line width=0.35pt] (3.85,4.96) -- (9.80,4.96);
+
+\node[hdTitle,text=tealA!90!black] at (13.05,5.42) {STAGE 2: DIGITAL TWIN \& REPAIR ($K \le 3$)};
+\node[hdSub]   at (13.05,5.15) {PRE-COMMIT SAFETY + SELF-REPAIR};
+\draw[tealA!40,line width=0.35pt] (10.50,4.96) -- (15.60,4.96);
+
+\node[hdTitle,text=greenA!90!black] at (17.25,5.42) {STAGE 3};
+\node[hdSub]   at (17.25,5.15) {LIVE DATA PLANE};
+\draw[greenA!45,line width=0.35pt] (16.42,4.96) -- (18.08,4.96);
+
+% ================= zero-token event boundary =================
+\draw[dashed,line width=0.95pt,slateA] (3.25,0.15) -- (3.25,5.70);
+\node[pill,font=\fontsize{5.0}{6.0}\selectfont\bfseries] at (3.25,0.52)
+  {Zero-Token Boundary};
+
+% ================= Event Trigger nodes =================
+\node[tN,fill=white,draw=slateA,minimum width=2.10cm] (bgp) at (1.45,4.25)
+  { {\bfseries Upstream Alert Gate}\\ \texttt{AlertEnvelope} ($S_t, p_t$) };
+\node[tN,fill=neutF,draw=neutA,dashed,minimum width=1.85cm] (dormant)
+  at (1.45,2.25)
+  { {\bfseries Dormant}\\ (0 LLM Tokens) };
+
+% ================= Stage 1 nodes =================
+\node[tN,fill=white,draw=blueA,line width=0.75pt,minimum width=2.35cm] (llm)
+  at (5.18,4.25)
+  { {\bfseries\texttt{qwen3.8-27b}}\\ (First-Principles CoT) };
+\node[tN,fill=white,draw=neutA,minimum width=1.95cm] (tool1) at (8.76,4.66)
+  {RPKI ROAs};
+\node[tN,fill=white,draw=neutA,minimum width=1.95cm] (tool2) at (8.76,4.15)
+  {PeeringDB / CAIDA};
+\node[tN,fill=white,draw=neutA,minimum width=1.95cm] (tool3) at (8.76,3.64)
+  {Looking-Glass};
+\node[font=\fontsize{4.8}{5.7}\selectfont\itshape,text=neutA] at (8.76,3.26)
+  {(Deterministic Offline Snapshots)};
+
+\node[tN,fill=white,draw=blueA,line width=0.75pt,minimum width=2.20cm] (diag)
+  at (5.18,2.30)
+  { {\bfseries 5-Class Diagnosis}\\ $\hat{y}$ (incident type) };
+\node[sN,fill=greenF!55,draw=slateA,minimum width=2.20cm] (benign)
+  at (5.05,1.15)
+  { {\bfseries Benign TE}\\ $\mathrm{VerifyNoOpBenign}(\mathcal{C}_0)$ };
+\node[sN,fill=white,draw=blueA,line width=0.75pt,minimum width=2.10cm] (synth)
+  at (8.68,1.15)
+  { {\bfseries Policy Synthesis}\\ Synthesize $\Delta\mathcal{C}_k$\\ (IOS-XR / JunOS) };
+
+% ================= Stage 2 nodes =================
+\node[sN,fill=amberF,draw=amberA,line width=0.75pt,minimum width=1.60cm] (l1)
+  at (11.40,4.25)
+  { {\bfseries L1 Pre-Filter}\\ Syntax \& Cycles\\ ($< 5\,\mathrm{ms}$) };
+\node[sN,fill=tealF,draw=tealA,line width=0.75pt,minimum width=2.35cm] (l2)
+  at (14.20,4.25)
+  { {\bfseries L2 PyBatfish Twin}\\
+    Spliced $\mathcal{C}_0 \oplus \Delta\mathcal{C}_k$ + Probes\\
+    $V = I_{\mathrm{LF}} \land I_{\mathrm{RP}} \land I_{\mathrm{ISO}}$ };
+\node[sN,fill=purpF,draw=purpA,line width=0.7pt,minimum width=1.65cm] (esc)
+  at (13.60,2.25)
+  { {\bfseries Escalate}\\ Human Operator ($\bot$) };
+
+% ================= Stage 3 nodes =================
+\node[sN,fill=white,draw=greenA,line width=0.75pt,minimum width=1.64cm] (frr)
+  at (17.25,4.25)
+  { {\bfseries FRR 8.4}\\ \texttt{route-map}\\ Transpiler };
+\node[sN,fill=white,draw=greenA,line width=0.75pt,minimum width=1.64cm] (tb)
+  at (17.25,2.25)
+  { {\bfseries Containerlab}\\ Data Plane\\ (Rogue Purged \&\\ Customers Safe) };
+
+% ================= Trigger arrows =================
+\draw[-{Stealth[length=1.7mm,width=1.4mm]},line width=0.7pt,flow,dashed]
+  (bgp.south) -- (dormant.north);
+\node[pill] at (1.45,3.25) {\texttt{is\_alert} = False};
+
+\draw[-{Stealth[length=2.0mm,width=1.6mm]},line width=0.85pt,flow]
+  (bgp.east) -- (llm.west);
+\node[pill] at (3.25,4.25) {\texttt{is\_alert}\\ = True};
+
+% ================= Stage 1 arrows =================
+\draw[{Stealth[length=1.7mm,width=1.4mm]}-{Stealth[length=1.7mm,width=1.4mm]},line width=0.7pt,flow]
+  ($(llm.east |- 0,4.15)$) -- (7.42,4.15);
+\draw[line width=0.7pt,flow] (7.42,3.64) -- (7.42,4.66);
+\draw[-{Stealth[length=1.6mm,width=1.3mm]},line width=0.7pt,flow] (7.42,4.66) -- (tool1.west);
+\draw[-{Stealth[length=1.6mm,width=1.3mm]},line width=0.7pt,flow] (7.42,4.15) -- (tool2.west);
+\draw[-{Stealth[length=1.6mm,width=1.3mm]},line width=0.7pt,flow] (7.42,3.64) -- (tool3.west);
+\node[font=\fontsize{4.9}{5.9}\selectfont\itshape,fill=blueF,inner sep=0.7pt] at (6.89,4.34)
+  {evidence};
+
+\draw[-{Stealth[length=2.0mm,width=1.6mm]},line width=0.8pt,flow] (llm.south) -- (diag.north);
+\draw[-{Stealth[length=1.7mm,width=1.4mm]},line width=0.8pt,flow]
+  ($(diag.south -| 5.05,0)$) -- (benign.north);
+\node[pill] at (4.42,1.68) {Benign TE};
+\draw[-{Stealth[length=1.7mm,width=1.4mm]},line width=0.8pt,flow]
+  (diag.east) -- (8.68,2.30) -- (synth.north);
+\node[pill] at (7.52,2.30) {Malicious};
+
+% ================= Stage 1 -> 2 & Stage 2 internal =================
+\draw[-{Stealth[length=2.0mm,width=1.6mm]},line width=0.85pt,flow]
+  (synth.east) -- (11.10,1.15) -- ($(l1.south -| 11.10,0)$);
+\node[pill] at (10.50,1.33) {candidate $\Delta\mathcal{C}_k$};
+
+\draw[-{Stealth[length=1.7mm,width=1.4mm]},line width=0.8pt,flow] (l1.east) -- (l2.west);
+\draw[-{Stealth[length=1.7mm,width=1.4mm]},line width=0.8pt,flow]
+  ($(l2.south -| 13.60,0)$) -- (esc.north);
+\node[pill] at (13.60,3.12) {Fail ($k=3$)};
+
+% Bounded repair feedback loop (L1 and L2 both feed diagnostic digest on k < 3)
+\draw[line width=0.9pt,fb,dashed]
+  ($(l1.south -| 11.75,0)$) -- (11.75,0.46);
+\draw[-{Stealth[length=2.0mm,width=1.6mm]},line width=0.9pt,fb,dashed]
+  ($(l2.south -| 14.95,0)$) -- (14.95,0.46) -- (8.68,0.46) -- (synth.south);
+\node[pill] at (11.82,0.46) {Fail ($k<3$): diagnostic digest $\mathcal{E}_{k+1}$};
+
+% ================= Stage 2 -> 3 =================
+\draw[-{Stealth[length=2.0mm,width=1.6mm]},line width=0.85pt,flow] (l2.east) -- (frr.west);
+\node[pill] at (16.02,4.25) {Pass};
+\draw[-{Stealth[length=1.7mm,width=1.4mm]},line width=0.8pt,flow] (frr.south) -- (tb.north);
+
+\end{tikzpicture}
+\end{document}

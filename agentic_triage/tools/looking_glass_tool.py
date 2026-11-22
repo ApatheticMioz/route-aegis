@@ -5,7 +5,8 @@ for an announced prefix:
 
 1. **Live** (``use_live=True``): queries the RIPEstat looking-glass REST API
    (``https://stat.ripe.net/data/looking-glass/data.json``) and raises an
-   explicit error on unreachable, HTTP, or malformed responses.
+   explicit error on unreachable, HTTP, or structurally missing responses,
+   while an empty (reachable) RRC set yields a zero-visibility fact.
 2. **Local dataset evaluation** (``use_live=False``, deterministic default):
    indexes standalone, unlabeled collector records from
    ``benchmarks/routellm_232/rib_baseline.json`` (matching the exact prefix
@@ -202,7 +203,19 @@ class LookingGlassTool:
         rrc_entries = [v for v in rrc_values if isinstance(v, dict)]
 
         if not rrc_entries:
-            raise RuntimeError("Malformed live LookingGlass payload: empty 'rrcs'")
+            # Graceful empty-coverage fact: the RIPEstat service is reachable
+            # but returned no RRC entries, so the prefix is treated as unseen
+            # (same shape as the no-seeing-peers branch below).
+            obs_len = len(as_path) if as_path else 0
+            return LookingGlassFact(
+                prefix=prefix,
+                visibility_percentage=0.0,
+                total_peers_seeing=0,
+                longest_as_path_len=obs_len,
+                shortest_as_path_len=obs_len,
+                exact_prefix_seen=False,
+                observed_origin_asns=[],
+            )
 
         active_rrcs = 0
         seeing_peers: set[str] = set()

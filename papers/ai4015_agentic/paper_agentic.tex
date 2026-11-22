@@ -12,38 +12,20 @@
 \usepackage{algorithm}
 \usepackage{algorithmic}
 \usepackage{balance}
-\usepackage{listings}
 \usepackage{hyperref}
 \hypersetup{colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue}
 
-\setlength{\textfloatsep}{6pt plus 1.5pt minus 2pt}
-\setlength{\floatsep}{5pt plus 1.5pt minus 2pt}
-\setlength{\intextsep}{5pt plus 1.5pt minus 2pt}
-\setlength{\dbltextfloatsep}{6pt plus 1.5pt minus 2pt}
-\setlength{\dblfloatsep}{5pt plus 1.5pt minus 2pt}
+\setlength{\textfloatsep}{5pt plus 1.5pt minus 2pt}
+\setlength{\floatsep}{4pt plus 1.5pt minus 2pt}
+\setlength{\intextsep}{4pt plus 1.5pt minus 2pt}
+\setlength{\dbltextfloatsep}{5pt plus 1.5pt minus 2pt}
+\setlength{\dblfloatsep}{4pt plus 1.5pt minus 2pt}
 \renewcommand{\arraystretch}{0.95}
 \emergencystretch 2em
 
-\lstset{
-    basicstyle=\ttfamily\scriptsize,
-    backgroundcolor=\color{gray!8},
-    frame=single,
-    rulecolor=\color{gray!40},
-    breaklines=true,
-    breakatwhitespace=true,
-    tabsize=2,
-    showstringspaces=false,
-    captionpos=b,
-    xleftmargin=0pt,
-    xrightmargin=0pt,
-    framesep=2pt,
-    aboveskip=3pt,
-    belowskip=3pt
-}
-
 \begin{document}
 
-\title{Closed-Loop Network Incident Triage and Safe Remediation via Tool-Augmented Autonomous Agents and Digital-Twin Verification}
+\title{RouteAegis: Closed-Loop Network Incident Triage and Safe Remediation via Tool-Augmented Autonomous Agents and Digital-Twin Verification}
 
 \author{\IEEEauthorblockN{Muhammad Abdullah Ali\IEEEauthorrefmark{1} and Muddassir Asghar\IEEEauthorrefmark{2}}
 \IEEEauthorblockA{Department of Data Science, School of Computing\\
@@ -53,7 +35,7 @@ Email: \IEEEauthorrefmark{1}i232523@isb.nu.edu.pk, \IEEEauthorrefmark{2}i232577@
 \maketitle
 
 \begin{abstract}
-Deploying autonomous Large Language Model (LLM) agents in Border Gateway Protocol (BGP) control planes introduces severe operational risks. Without external registry grounding, LLMs rely on stale parametric weights and misclassify live routing anomalies. Without pre-commit verification, syntactically valid policies can silently blackhole legitimate customer prefixes or create forwarding loops. We present RouteAegis, a closed-loop agentic architecture for BGP incident attribution and safe policy synthesis. RouteAegis gates LLM invocation behind an upstream conformal anomaly filter to suppress benign churn at zero token cost, grounds incident reasoning in deterministic RPKI, PeeringDB, and Looking-Glass tools using first-principles protocol physics, and validates every synthesized Cisco IOS-XR or Juniper JunOS policy delta through a two-tier PyBatfish digital twin with bounded self-repair ($K \le 3$). Evaluated with locally served \texttt{qwen3.8-27b} on the 232-incident RouteLLM benchmark, RouteAegis saves 24.14\% of metered tokens, attains 94.32\% attribution accuracy, lifts Batfish certification from 22.16\% at first shot to 82.95\% after bounded repair while cutting collateral blast radius by 20.0\%, and achieves 98.64\% rogue-route withdrawal in 384.96\,ms across 147 certified policies in a live Containerlab and FRRouting 8.4 testbed.
+Deploying autonomous Large Language Model (LLM) agents in Border Gateway Protocol (BGP) control planes introduces severe operational risks. Without external registry grounding, LLMs rely on stale parametric weights and misclassify live routing anomalies. Without pre-commit verification, syntactically valid policies can silently blackhole legitimate customer prefixes or create forwarding loops. We present RouteAegis, an event-triggered closed-loop agentic architecture for BGP incident attribution, safe policy synthesis, and automated remediation. Consuming alerts from an external upstream anomaly gate via a zero-token \texttt{AlertEnvelope} boundary, RouteAegis grounds incident reasoning in deterministic RPKI, PeeringDB, and Looking-Glass snapshots using BGP routing rules, and validates synthesized policy deltas through a two-tier PyBatfish digital twin (spanning Cisco IOS-XR and Juniper JunOS) with bounded self-repair ($K \le 3$). Evaluated with locally served \texttt{qwen3.8-27b} across a 232-incident BGP benchmark, RouteAegis attains 94.32\% attribution accuracy on 176 awakened alerts, lifts Cisco IOS-XR Batfish certification from 22.16\% at first shot to 82.95\% after bounded repair while cutting collateral blast radius by 20.0\%, and achieves 98.64\% rogue-route withdrawal with 145 of 147 Batfish-certified policies converging in 384.96\,ms inside a live Containerlab and FRRouting 8.4 testbed.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -64,32 +46,39 @@ Autonomous Network Management, AIOps, Large Language Models, BGP Incident Triage
 
 \IEEEPARstart{M}{odern} inter-domain routing relies on the Border Gateway Protocol (BGP)~\cite{rfc4271}, whose mutual-trust path-vector design exposes wide-area connectivity to prefix hijacking, accidental route leaks~\cite{rfc7908}, and AS-path poisoning. Network Operations Centers (NOCs) observe millions of daily updates, creating severe alert fatigue that delays containment of live outages. While Large Language Models (LLMs) and telecom-adapted foundation models~\cite{wu2024netllm,maatouk2026telellm} can parse routing state and synthesize vendor configuration syntax, several structural barriers prevent safe autonomous deployment in production networks.
 
-Existing representation-learning detectors~\cite{beam2024usenix,zhao2025bgpshield,routellm2026} and NetOps copilots~\cite{shan2025rcacopilot,nika2025conext} remain open-loop advisory tools that leave remediation authoring to human operators. Conversely, intent-based CLI translators such as INTA~\cite{wei2025inta} and configuration validators such as Ciri~\cite{ciri2025icse} focus on syntactic plausibility rather than data-plane safety; a syntactically valid \texttt{route-policy} can still blackhole sibling or customer traffic~\cite{protogeros2026cornetto}. Furthermore, distinguishing a hijack or valley-free leak from legitimate multi-homing requires live grounding against authoritative registries---RPKI Route Origin Authorizations (ROAs)~\cite{rfc6480,rfc6810,rfc6811}, PeeringDB commercial interconnects, and looking-glass tables---rather than parametric model weights. Finally, streaming routine routing churn directly through large reasoning models scales token cost with background BGP volume rather than true anomaly incidence.
+Existing representation-learning detectors~\cite{beam2024usenix,zhao2025bgpshield,routellm2026} and NetOps copilots~\cite{shan2025rcacopilot,nika2025conext} remain open-loop advisory tools that leave remediation authoring to human operators. Conversely, intent-based CLI translators such as INTA~\cite{wei2025inta} and configuration validators such as Ciri~\cite{ciri2025icse} focus on syntactic plausibility rather than data-plane safety; a syntactically valid \texttt{route-policy} can still blackhole sibling or customer traffic~\cite{protogeros2026cornetto}. Furthermore, distinguishing a hijack or valley-free leak from legitimate multi-homing requires external grounding against authoritative registries---RPKI Route Origin Authorizations (ROAs)~\cite{rfc6480,rfc6810,rfc6811}, PeeringDB commercial interconnects, and looking-glass tables---rather than parametric model weights. Finally, streaming routine routing churn directly through large reasoning models scales token cost with background BGP volume rather than true anomaly incidence.
 
-To resolve these challenges, we present RouteAegis, a closed-loop agentic triage and remediation architecture governed by a zero-token statistical boundary. Rather than embedding hard-coded decision trees or canned CLI templates in prompts, RouteAegis evaluates whether an on-premises open-weight reasoning model (\texttt{qwen3.8-27b}) can diagnose incidents and synthesize safe router policies from BGP first principles when grounded in deterministic tools and guarded by a non-vacuous two-tier PyBatfish digital twin~\cite{fogel2015batfish,brown2023batfish} spanning Cisco IOS-XR and Juniper JunOS. Across the 232-incident RouteLLM benchmark~\cite{routellm2026}, our experiments demonstrate that deterministic tool grounding yields a +60.0\,pp causal accuracy gain over telemetry-only prompting, bounded reflection ($K \le 3$) lifts PyBatfish certification from 22.16\% to 82.95\% while cutting collateral blast radius by 20.0\%--25.0\%, two-tier verification achieves 100.0\% soundness at 26.8\% lower latency, and 145 of 147 Batfish-certified policies withdraw rogue routes in 384.96\,ms inside a live Containerlab and FRRouting 8.4 data plane with zero carrier flaps.
+To resolve these challenges, we present RouteAegis, an event-triggered closed-loop agentic triage and remediation architecture operating downstream of an external anomaly filter~\cite{gibbs2021adaptive,beam2024usenix,zhao2025bgpshield} across a strict \texttt{AlertEnvelope} event boundary. RouteAegis evaluates whether an on-premises open-weight reasoning model (\texttt{qwen3.8-27b}) can diagnose incidents and synthesize safe router policies from BGP routing rules when grounded in deterministic tools and guarded by a two-tier PyBatfish digital twin~\cite{fogel2015batfish,brown2023batfish} supporting Cisco IOS-XR and Juniper JunOS. Across a 232-incident BGP benchmark, our experiments demonstrate that deterministic tool grounding yields a +60.0\,pp causal accuracy gain over telemetry-only prompting, bounded reflection ($K \le 3$) lifts Cisco IOS-XR PyBatfish certification from 22.16\% to 82.95\% while cutting collateral blast radius by 20.0\%--25.0\%, two-tier verification achieves 100.0\% defect-detection accuracy on a 48-case multi-vendor verifier suite at 26.8\% lower latency, and 145 of 147 Batfish-certified policies withdraw rogue routes in 384.96\,ms inside a live Containerlab and FRRouting 8.4 data plane with zero carrier flaps.
 
 \section{System Architecture}\label{sec:arch}
 
-RouteAegis decouples high-throughput statistical anomaly detection (Stream~1) from semantic LLM reasoning, deterministic tool lookup, and formal digital-twin verification (Stream~2) across a strict \texttt{AlertEnvelope} contract. We model RouteAegis as an edge-AS autonomous controller protecting a border router ($\mathcal{C}_0$) against prefix hijacks, route leaks, and path poisoning while preserving legitimate traffic engineering. External RPKI, PeeringDB, and Looking-Glass endpoints serve as authoritative read-only snapshots, whereas the LLM is treated as untrusted for direct commits: every synthesized policy delta $\Delta\mathcal{C}_k$ must pass deterministic verification before deployment.
+RouteAegis decouples upstream anomaly detection from semantic LLM reasoning, deterministic tool lookup, formal digital-twin verification, and data-plane enforcement across a strict, versioned \texttt{AlertEnvelope} event interface. The envelope is the sole boundary between an external anomaly pre-gate and the agentic core: it carries an anomaly score $S_t$, a significance p-value $p_t$, the operating threshold $\alpha$, and a boolean \texttt{is\_alert} flag, so that RouteAegis depends on no internal state of the upstream detector. We model RouteAegis as an edge-AS autonomous controller protecting a border router ($\mathcal{C}_0$) against prefix hijacks, route leaks, and path poisoning while preserving legitimate traffic engineering. External RPKI, PeeringDB, and Looking-Glass endpoints are served as deterministic read-only snapshots during evaluation, whereas the LLM is treated as untrusted for direct commits: every synthesized policy delta $\Delta\mathcal{C}_k$ must pass deterministic verification before deployment. Figure~\ref{fig:architecture} illustrates the closed-loop agentic architecture behind this boundary: an external \texttt{AlertEnvelope} event trigger feeds three agentic stages covering registry-grounded attribution and synthesis, two-tier digital-twin verification with bounded self-repair, and live data-plane deployment.
 
-In Phase~1, incoming BGP updates $u_t$ are scored online by Stream~1 using CAIDA-grounded behavioral embeddings and Adaptive Conformal Inference (ACI)~\cite{gibbs2021adaptive} controlled by Benjamini--Hochberg False Discovery Rate (BH-FDR) at significance level $\alpha = 0.01$. Every update produces an \texttt{AlertEnvelope} carrying $(S_t, p_t, \alpha, \texttt{is\_alert})$, awakening the agent only when $p_t \le \alpha_{\text{BH}}$ and holding benign updates dormant at zero LLM token cost.
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/fig0_architecture.pdf}
+\caption{RouteAegis closed-loop agentic architecture. An external \texttt{AlertEnvelope} gate awakens \texttt{qwen3.8-27b} only when \texttt{is\_alert} is true. Stage~1 grounds attribution and policy synthesis in RPKI, PeeringDB/CAIDA, and Looking-Glass snapshots; Stage~2 validates candidates through an $\mathrm{L1}$ pre-filter and $\mathrm{L2}$ PyBatfish twin with bounded self-repair ($K \le 3$); Stage~3 enforces certified deltas in FRR~8.4 / Containerlab.}
+\label{fig:architecture}
+\end{figure*}
 
-In Phase~2, for each awakened alert, the triage agent queries three deterministic, read-only tools and classifies the event into five operational classes: \texttt{subprefix\_hijack}, \texttt{exact\_prefix\_hijack}, \texttt{route\_leak}, \texttt{as\_path\_poisoning}, or \texttt{benign\_traffic\_engineering}. In Phase~3, if a malicious class is predicted, the agent synthesizes a vendor configuration delta $\Delta\mathcal{C}_0$ conditioned on neutral baseline router metadata $\mathcal{C}_0$. Each candidate $\mathcal{C}_k = \mathcal{C}_0 \oplus \Delta\mathcal{C}_k$ must satisfy the two-tier digital-twin predicate $\mathcal{V}(\mathcal{C}_k)$ within repair budget $K \le 3$ before live deployment; uncertified policies abort automated commit and escalate to human operators.
+At the \emph{Event Trigger} boundary, an external statistical pre-gate~\cite{gibbs2021adaptive} supplies an \texttt{AlertEnvelope} carrying $(S_t, p_t, \alpha, \texttt{is\_alert})$ for each BGP update $u_t$, awakening the agentic core only when \texttt{is\_alert} is true (operating at $\alpha = 0.01$) and holding suppressed benign updates dormant at zero LLM token cost.
+
+In \emph{Stage~1} (Grounded Triage \& Synthesis), for each awakened alert, the triage agent queries three deterministic, read-only tools and classifies the event into five operational classes: \texttt{subprefix\_hijack}, \texttt{exact\_prefix\_hijack}, \texttt{route\_leak}, \texttt{as\_path\_poisoning}, or \texttt{benign\_traffic\_engineering}. If a malicious class is predicted, the agent synthesizes a vendor configuration delta $\Delta\mathcal{C}_0$ conditioned on neutral baseline router metadata $\mathcal{C}_0$. In \emph{Stage~2} (Digital Twin \& Repair), each candidate $\mathcal{C}_k = \mathcal{C}_0 \oplus \Delta\mathcal{C}_k$ must satisfy the two-tier digital-twin predicate $\mathcal{V}(\mathcal{C}_k)$ within repair budget $K \le 3$ before live deployment in \emph{Stage~3} (FRR Data Plane); uncertified policies abort automated commit and escalate to human operators.
 
 \begin{table}[t]
 \centering
-\caption{RouteAegis operational phases and compute isolation.}
+\caption{RouteAegis operational stages and compute isolation.}
 \label{tab:phases}
 \resizebox{\columnwidth}{!}{
 \begin{tabular}{@{}llp{4.3cm}l@{}}
 \toprule
-\textbf{Phase} & \textbf{Module} & \textbf{Primary Mechanism} & \textbf{Compute Cost} \\
+\textbf{Stage} & \textbf{Module} & \textbf{Primary Mechanism} & \textbf{Compute Cost} \\
 \midrule
-Phase 1 & Conformal Gate & Online ACI + BH-FDR ($\alpha=0.01$) & Zero LLM tokens \\
-Phase 2 & Triage Agent & First-Principles CoT + 3 Tools & 1 LLM + 3 tool calls \\
-Phase 3 & Digital Twin & $\mathrm{L1}$ Syntax + $\mathrm{L2}$ PyBatfish Twin & Local JVM snapshot \\
-Repair & Reflection Loop & Digest-Guided Synthesis ($K \le 3$) & Bounded retries \\
-Data Plane & FRR Gate & Sym.\ Transpiled \texttt{route-map} & Certified only \\
+Event Trigger & External Gate & Upstream Anomaly Filter ($\alpha=0.01$) & Zero LLM tokens \\
+Stage 1 & Triage Agent & First-Principles CoT + 3 Tools & 1 LLM + 3 tool calls \\
+Stage 2 & Digital Twin & $\mathrm{L1}$ Syntax + $\mathrm{L2}$ PyBatfish Twin & Local JVM snapshot \\
+Stage 2 (Loop) & Self-Repair & Digest-Guided Synthesis ($K \le 3$) & Bounded retries \\
+Stage 3 & FRR Gate & Sym.\ Transpiled \texttt{route-map} & Certified only \\
 \bottomrule
 \end{tabular}
 }
@@ -97,25 +86,26 @@ Data Plane & FRR Gate & Sym.\ Transpiled \texttt{route-map} & Certified only \\
 
 \section{Tool Grounding and Prompt Design}\label{sec:grounding}
 
-To prevent parametric hallucination of volatile routing state, RouteAegis grounds every awakened incident via three deterministic read-only tools yielding evidence $\mathcal{F}(u_t)$. First, an RPKI Origin Validation tool (RFC~6480/6810/6811)~\cite{rfc6480,rfc6810,rfc6811} evaluates the target prefix and origin AS against ROA records, returning \texttt{VALID}, \texttt{INVALID}, or \texttt{NOT\_FOUND} along with authorized ASN and max-length constraints. Second, a PeeringDB and commercial graph tool (RFC~7908)~\cite{rfc7908,latif2025topology} retrieves per-hop AS metadata and directed origin-to-collector relationships (\texttt{c2p}, \texttt{p2p}, \texttt{p2c}, \texttt{unknown}) so the agent can identify non-valley-free exports. Third, a Looking-Glass tool returns collector visibility, exact and covering prefix observations, and historical baseline paths.
+To prevent stale or hallucinated routing state, RouteAegis grounds every awakened incident via three deterministic read-only tools yielding evidence $\mathcal{F}(u_t)$. For reproducible evaluation, these tools operate on \emph{deterministic offline snapshots} of the live RPKI, PeeringDB, and Looking-Glass registries---a frozen RPKI ROA table, a CAIDA-derived commercial interconnect graph, and multi-collector looking-glass history, all pinned to the November 2026 topology snapshot used by the benchmark. We deliberately serve grounding from these offline snapshots rather than the live public APIs: this isolates the LLM's reasoning from external API rate-limits, outages, and drift, and makes every ablation condition and repair round exactly reproducible. Equivalent live RIPEstat/PeeringDB/looking-glass clients are implemented in the system for deployment, but are disabled in all reported experiments. First, an RPKI Origin Validation tool (RFC~6480/6810/6811)~\cite{rfc6480,rfc6810,rfc6811} evaluates the target prefix and origin AS against ROA records, returning \texttt{VALID}, \texttt{INVALID}, or \texttt{NOT\_FOUND} along with authorized ASN and max-length constraints. Second, a PeeringDB and commercial graph tool (RFC~7908)~\cite{rfc7908,latif2025topology} retrieves per-hop AS metadata and directed origin-to-collector relationships (\texttt{c2p}, \texttt{p2p}, \texttt{p2c}, \texttt{unknown}) so the agent can identify non-valley-free exports. Third, a Looking-Glass tool returns collector visibility, exact and covering prefix observations, and historical baseline paths.
 
-A central experimental safeguard of RouteAegis is separating protocol physics from algorithmic shortcuts in LLM prompts. Under our primary \texttt{first\_principles} condition, the prompt provides only foundational routing rules---RFC~4271 longest-prefix match and AS-PATH semantics, RFC~6811 ROV semantics, Gao--Rexford export economics, and vendor RPL/JunOS grammar---alongside raw tool outputs and neutral baseline router schemas, with zero decision trees or pre-interpolated CLI templates. To isolate the effect of scaffolding and grounding, we compare against a \texttt{guided\_rubric} condition that adds a five-step precedence checklist with pre-computed boolean telemetry flags, and a \texttt{no\_tools} condition that withholds all external registry facts.
+We evaluate three prompting conditions. Under our primary \texttt{first\_principles} condition, the prompt provides foundational BGP routing rules---RFC~4271 longest-prefix match and AS-PATH semantics, RFC~6811 ROV semantics, Gao--Rexford export economics, and vendor RPL/JunOS grammar---alongside raw tool outputs and neutral baseline router schemas. To isolate the effect of scaffolding and grounding, we compare against a \texttt{guided\_rubric} condition that adds a five-step precedence checklist with pre-computed boolean telemetry flags, and a \texttt{no\_tools} condition that withholds all external registry facts.
 
-\section{Two-Tier Digital-Twin Verification}\label{sec:verifier}
+\section{Digital-Twin Verification and Bounded Self-Repair}\label{sec:verifier}
 
+\subsection{Two-Tier Safety Predicate and Probes}
 For baseline router configuration $\mathcal{C}_0$ and synthesized delta $\Delta\mathcal{C}_k$ at reflection step $k$, RouteAegis evaluates $\mathcal{C}_k = \mathcal{C}_0 \oplus \Delta\mathcal{C}_k$ against the safety predicate:
 \begin{equation}
 \mathcal{V}(\mathcal{C}_k) = I_{\text{LF}}(\mathcal{C}_k) \land I_{\text{RP}}(\mathcal{C}_k) \land I_{\text{ISO}}(\mathcal{C}_k),
 \end{equation}
 across Cisco IOS-XR (\texttt{enterprise\_edge}, AS65001) and Juniper JunOS (\texttt{tier2\_transit}, AS65100) topologies. Loop-freedom ($I_{\text{LF}}$) rejects recursive policy cycles, explicit self-AS permits, and ingress acceptance of synthetic loop probes. Reachability preservation ($I_{\text{RP}}$) requires zero collateral blackholing ($\mathrm{BlastRadius}(\mathcal{C}_k) = 0.0\%$) across static customer prefixes and dynamically injected legitimate routes. Rogue-path isolation ($I_{\text{ISO}}$) requires \texttt{DENY} across both the standalone guard and spliced ingress policies on the anomalous route.
 
-Naive Batfish integration can suffer from vacuous passes if a standalone guard is never attached to active BGP ingress. RouteAegis prevents vacuity by splicing candidate guards directly ahead of baseline inbound policies (\texttt{RP-IN-ISP1} and \texttt{RP-IN-ISP2} on IOS-XR; \texttt{IMPORT-TRANSIT} and \texttt{IMPORT-PEERS} on JunOS) and evaluating both standalone and spliced policies via \texttt{testRoutePolicies}. In addition, the verifier injects two incident-scoped legitimate \texttt{BgpRoute} probes per event: an exact-prefix route over a clean disjoint path (rejecting prefix-only drops) and an adjacent \texttt{/25} or covering \texttt{/22} route (rejecting overly broad \texttt{le 32} or supernet filters).
+Evaluating a standalone guard in isolation can pass vacuously if it is never attached to active BGP ingress. RouteAegis prevents vacuity by splicing candidate guards directly ahead of baseline inbound policies (\texttt{RP-IN-ISP1} and \texttt{RP-IN-ISP2} on IOS-XR; \texttt{IMPORT-TRANSIT} and \texttt{IMPORT-PEERS} on JunOS) and evaluating both standalone and spliced policies via \texttt{testRoutePolicies}. In addition, the verifier injects two incident-scoped legitimate \texttt{BgpRoute} probes per event: an exact-prefix route over a clean disjoint path (rejecting prefix-only drops) and an adjacent \texttt{/25} or covering \texttt{/22} route (rejecting overly broad \texttt{le 32} or supernet filters).
 
 Because initializing a PyBatfish JVM snapshot takes $\sim$800\,ms per candidate, RouteAegis cascades a sub-5\,ms structural pre-filter ($\mathrm{L1}$) ahead of live PyBatfish simulation ($\mathrm{L2}$). Tier~$\mathrm{L1}$ prunes empty outputs, cross-vendor keyword leakage, unbalanced blocks, missing \texttt{then} clauses, malformed CIDRs, and static policy cycles; all $\mathrm{L1}$-clean candidates proceed to $\mathrm{L2}$ without silent fallback.
 
-\section{Bounded Self-Repair Loop}\label{sec:reflect}
+\subsection{Bounded Self-Repair Loop}\label{sec:reflect}
 
-When $\mathcal{V}(\mathcal{C}_0 \oplus \Delta\mathcal{C}_k) = \text{False}$, the verifier returns a structured diagnostic digest $\mathcal{E}_{k+1}$ enumerating the violated invariant, failing syntax rule or parse warning, blackholed prefixes with measured collateral blast percentage, and any non-isolated rogue trace. As detailed in Algorithm~\ref{alg:repair}, the LLM consumes $(\Delta\mathcal{C}_k, \mathcal{E}_{k+1})$ and iteratively repairs its policy up to budget $K=3$. Any candidate still uncertified at $k=3$ aborts automated commit and escalates to human operators.
+When $\mathcal{V}(\mathcal{C}_0 \oplus \Delta\mathcal{C}_k) = \text{False}$, either tier returns a structured diagnostic digest $\mathcal{E}_{k+1}$ enumerating the violated invariant, failing syntax rule or parse warning, blackholed prefixes with measured collateral blast percentage, and any non-isolated rogue trace. As detailed in Algorithm~\ref{alg:repair}, the LLM consumes $(\Delta\mathcal{C}_k, \mathcal{E}_{k+1})$ and iteratively repairs its policy up to budget $K=3$. Any candidate still uncertified at $k=3$ aborts automated commit and escalates to human operators.
 
 \begin{algorithm}[t]
 \caption{Event-Gated Triage and Bounded Self-Repair}
@@ -124,7 +114,7 @@ When $\mathcal{V}(\mathcal{C}_0 \oplus \Delta\mathcal{C}_k) = \text{False}$, the
 \begin{algorithmic}[1]
 \REQUIRE Update $u_t$, baseline $\mathcal{C}_0$, significance $\alpha=0.01$, budget $K=3$
 \ENSURE Certified mitigation $\Delta\mathcal{C}^*$ or Operator Escalation $\bot$
-\STATE $(\texttt{is\_alert}, S_t, p_t) \leftarrow \text{Stream1ConformalGate}(u_t, \alpha)$
+\STATE $(\texttt{is\_alert}, S_t, p_t) \leftarrow \text{UpstreamAlertGate}(u_t, \alpha)$
 \IF{\textbf{not} \texttt{is\_alert}} \RETURN $\bot$ \COMMENT{Zero-token suppression} \ENDIF
 \STATE $\mathcal{F} \leftarrow \text{QueryDeterministicTools}(\text{RPKI}(u_t), \text{PeeringDB}(u_t), \text{LookingGlass}(u_t))$
 \STATE $\hat{y} \leftarrow \text{LLMAttribute}_{\text{first\_principles}}(u_t, \mathcal{F})$
@@ -149,50 +139,14 @@ When $\mathcal{V}(\mathcal{C}_0 \oplus \Delta\mathcal{C}_k) = \text{False}$, the
 \section{Empirical Evaluation}\label{sec:eval}
 
 \subsection{Experimental Setup and Benchmark Composition}
-We evaluate RouteAegis on the 232-incident RouteLLM benchmark~\cite{routellm2026} (50 \texttt{subprefix\_hijack}, 40 \texttt{exact\_prefix\_hijack}, 50 \texttt{route\_leak}, 32 \texttt{as\_path\_poisoning}, and 60 \texttt{benign\_traffic\_engineering}), combining 26 historical anchor scenarios from operator post-mortems with 206 CAIDA-grounded scenarios built on the November 2026 AS-relationship topology. To reflect realistic partial RPKI deployment, roughly 30\% of subprefix victim ROAs and 20\% of benign TE ROAs are omitted so \texttt{query\_rpki} returns \texttt{NOT\_FOUND}.
-
-Fitted strictly on unlabeled baseline routes at $\alpha=0.01$ (window 1,000), Stream~1 awakens 176 of 232 incidents (172 malicious and 4 benign TE false positives) while holding 56 of 60 benign events dormant at zero token cost (100.0\% malicious recall, 93.33\% benign suppression, empirical $\mathrm{FDR}=0.0227$). Live agent experiments run on an on-premises vLLM endpoint serving \texttt{qwen3.8-27b} in Thinking Mode ($\text{temperature}=1.0$, $\text{top\_p}=0.95$, $\text{top\_k}=20$, concurrency $C=4$) paired with a live $\mathrm{L1+L2}$ PyBatfish coordinator.
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=0.84\columnwidth]{figures/fig1_confusion_heatmap.pdf}
-\caption{Phase-2 attribution confusion matrix for \texttt{qwen3.8-27b} ($n=176$ alerted incidents; 94.32\% accuracy, 86.79\% macro-$F_1$).}
-\label{fig:confusion_heatmap}
-\end{figure}
-
-\begin{table}[t]
-\centering
-\caption{Primary full-sweep attribution performance ($n=176$, \texttt{qwen3.8-27b}, \texttt{first\_principles}).}
-\label{tab:per_class_f1}
-\resizebox{\columnwidth}{!}{
-\begin{tabular}{@{}lcccc@{}}
-\toprule
-\textbf{Incident Class} & \textbf{Support} & \textbf{Precision} & \textbf{Recall} & \textbf{$F_1$ Score} \\
-\midrule
-Subprefix Hijack & 50 & 1.000 & 1.000 & 1.000 \\
-Exact-Prefix Hijack & 40 & 0.870 & 1.000 & 0.930 \\
-Route Leak & 50 & 0.942 & 0.980 & 0.961 \\
-AS-Path Poisoning & 32 & 1.000 & 0.781 & 0.877 \\
-Benign TE (Stream 1 FP) & 4 & 0.667 & 0.500 & 0.571 \\
-\midrule
-\textbf{Macro Avg (5 classes)} & 176 & \textbf{0.896} & \textbf{0.852} & \textbf{0.868} \\
-\textbf{Overall Accuracy} & 176 & \multicolumn{3}{c}{\textbf{94.32\%} (166 / 176)} \\
-\bottomrule
-\end{tabular}
-}
-\end{table}
-
-\subsection{Attribution Fidelity and Matched Causal Ablation}
-Across all 176 awakened alerts, the \texttt{first\_principles} agent achieves 94.32\% accuracy (166/176) and 86.79\% macro-$F_1$ with zero LLM or parse failures (Fig.~\ref{fig:confusion_heatmap} and Table~\ref{tab:per_class_f1}). Subprefix hijacks (1.000 $F_1$), route leaks (0.961 $F_1$), and exact-prefix hijacks (0.930 $F_1$) all exceed 93\% $F_1$. The 10 misclassifications stem from two small-sample benign TE errors ($0.571$ $F_1$) and 7 of 32 AS-path poisonings confused with exact-prefix hijacks or route leaks when an unrecognized origin overshadowed the non-contiguous repeated ASN.
+We evaluate RouteAegis on a 232-incident CAIDA-grounded BGP benchmark modeled on the corpus scale of RouteLLM~\cite{routellm2026} (50 \texttt{subprefix\_hijack}, 40 \texttt{exact\_prefix\_hijack}, 50 \texttt{route\_leak}, 32 \texttt{as\_path\_poisoning}, and 60 \texttt{benign\_traffic\_engineering}). Whereas RouteLLM~\cite{routellm2026} mines 232 historical mailing-list incident records across three malicious classes without full control-plane paths or benign events, we construct a structured, RFC-4271-compliant benchmark on the November 2026 CAIDA AS-relationship topology by combining 26 historical anchor scenarios with 206 CAIDA-grounded incidents and splitting prefix hijacks into exact/subprefix subclasses alongside 60 benign traffic-engineering (TE) events. To reflect realistic partial RPKI deployment, the snapshot generator omits ROA records for 15 of 50 subprefix victim prefixes (30\%) and 9 of 60 benign-TE prefixes (15\%), so \texttt{query\_rpki} returns \texttt{NOT\_FOUND} on those events.
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=0.88\textwidth]{figures/fig4_ablation_matched.pdf}
+\includegraphics[width=0.78\textwidth]{figures/fig4_ablation_matched.pdf}
 \caption{Matched 30-incident stratified ablation (\texttt{qwen3.8-27b}, $n=30$). (a) Prompt and external tool grounding comparison. (b) Robustness under 20\% and 40\% injected tool noise.}
 \label{fig:ablation_matched}
 \end{figure*}
-
-To isolate the causal effect of external grounding, prompt scaffolding, and tool reliability, we evaluated five matched arms over a stratified 30-incident cohort (Fig.~\ref{fig:ablation_matched} and Table~\ref{tab:ablation}). Withholding RPKI, PeeringDB, and Looking-Glass tools (\texttt{no\_tools}) collapses accuracy from 90.00\% to 30.00\% and macro-$F_1$ from 87.48\% to 22.38\%, demonstrating that parametric weights alone cannot diagnose live routing incidents. Moreover, un-leaked \texttt{first\_principles} outperforms \texttt{guided\_rubric} on accuracy (90.00\% vs.\ 86.67\%), macro-$F_1$ (87.48\% vs.\ 74.64\%), and final certification (80.0\% vs.\ 76.7\%), because rigid checklists induce over-triggering on edge cases. Under 20\% and 40\% corrupted tool outputs, accuracy degrades gracefully to 83.33\% and 80.00\%, still outperforming \texttt{no\_tools} by at least +50.0\,pp.
 
 \begin{table*}[t]
 \centering
@@ -214,25 +168,54 @@ To isolate the causal effect of external grounding, prompt scaffolding, and tool
 }
 \end{table*}
 
+Operating downstream of an external $\alpha=0.01$ conformal event gate~\cite{gibbs2021adaptive} (window 1,000), RouteAegis is awakened on 176 of the 232 incidents (172 malicious and 4 benign-TE false positives) while 56 of 60 benign events remain dormant at zero LLM token cost. End-to-end LLM policy synthesis and Containerlab sweeps evaluate Cisco IOS-XR border policies, while the two-tier PyBatfish verifier is benchmarked across both IOS-XR and Juniper JunOS. Live agent experiments run on an on-premises vLLM endpoint serving \texttt{qwen3.8-27b} in Thinking Mode ($\text{temperature}=1.0$, $\text{top\_p}=0.95$, $\text{top\_k}=20$, concurrency $C=4$) paired with a live $\mathrm{L1+L2}$ PyBatfish coordinator.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.84\columnwidth]{figures/fig1_confusion_heatmap.pdf}
+\caption{Stage-1 attribution confusion matrix for \texttt{qwen3.8-27b} ($n=176$ alerted incidents; 94.32\% accuracy, 86.79\% macro-$F_1$).}
+\label{fig:confusion_heatmap}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Primary full-sweep attribution performance ($n=176$, \texttt{qwen3.8-27b}, \texttt{first\_principles}).}
+\label{tab:per_class_f1}
+\resizebox{\columnwidth}{!}{
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Incident Class} & \textbf{Support} & \textbf{Precision} & \textbf{Recall} & \textbf{$F_1$ Score} \\
+\midrule
+Subprefix Hijack & 50 & 1.000 & 1.000 & 1.000 \\
+Exact-Prefix Hijack & 40 & 0.870 & 1.000 & 0.930 \\
+Route Leak & 50 & 0.942 & 0.980 & 0.961 \\
+AS-Path Poisoning & 32 & 1.000 & 0.781 & 0.877 \\
+Benign TE (Gate FP) & 4 & 0.667 & 0.500 & 0.571 \\
+\midrule
+\textbf{Macro Avg (5 classes)} & 176 & \textbf{0.896} & \textbf{0.852} & \textbf{0.868} \\
+\textbf{Overall Accuracy} & 176 & \multicolumn{3}{c}{\textbf{94.32\%} (166 / 176)} \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+\subsection{Attribution Fidelity and Matched Causal Ablation}
+Across all 176 awakened alerts, the \texttt{first\_principles} agent achieves 94.32\% accuracy (166/176) and 86.79\% macro-$F_1$ with zero LLM or parse failures (Fig.~\ref{fig:confusion_heatmap} and Table~\ref{tab:per_class_f1}). Subprefix hijacks (1.000 $F_1$), route leaks (0.961 $F_1$), and exact-prefix hijacks (0.930 $F_1$) all exceed 93\% $F_1$. The 10 misclassifications stem from two small-sample benign TE errors ($0.571$ $F_1$) and 7 of 32 AS-path poisonings confused with exact-prefix hijacks or route leaks when an unrecognized origin overshadowed the non-contiguous repeated ASN.
+
+To isolate the causal effect of external grounding, prompt scaffolding, and tool reliability, we evaluated five matched arms over a stratified 30-incident cohort (Fig.~\ref{fig:ablation_matched} and Table~\ref{tab:ablation}). Withholding RPKI, PeeringDB, and Looking-Glass tools (\texttt{no\_tools}) collapses accuracy from 90.00\% to 30.00\% and macro-$F_1$ from 87.48\% to 22.38\%, demonstrating that parametric weights alone cannot diagnose live routing incidents. Notice that \texttt{no\_tools} still reaches 66.7\% Pass@3 because PyBatfish certifies control-plane safety (loop freedom, zero customer drops, and blocking the given rogue announcement) even when the root-cause label is misattributed. Moreover, \texttt{first\_principles} outperforms \texttt{guided\_rubric} on accuracy (90.00\% vs.\ 86.67\%), macro-$F_1$ (87.48\% vs.\ 74.64\%), and final certification (80.0\% vs.\ 76.7\%), because rigid checklists induce over-triggering on edge cases. Under 20\% and 40\% corrupted tool outputs, accuracy degrades gracefully to 83.33\% and 80.00\%, still outperforming \texttt{no\_tools} by at least +50.0\,pp.
+
 \subsection{Bounded Self-Repair and Verification Cascade}
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=0.88\textwidth]{figures/fig2_repair_blast_radius.pdf}
+\includegraphics[width=0.78\textwidth]{figures/fig2_repair_blast_radius.pdf}
 \caption{Live closed-loop bounded self-repair ($n=176$ alerted, $\mathrm{L1+L2}$ PyBatfish on Cisco IOS-XR). (a) Marginal certification yield and cumulative pass rate by repair step. (b) Mean collateral blast radius reduction.}
 \label{fig:repair_blast_radius}
 \end{figure*}
 
-On the 176-incident sweep (Fig.~\ref{fig:repair_blast_radius}), first-shot synthesis ($k=0$) passes $\mathrm{L1+L2}$ verification on only 22.16\% (39/176) of incidents; 124 initial failures are caught by $\mathrm{L1}$ (e.g., omitted \texttt{then} tokens or unbalanced \texttt{end-set} blocks), 9 violate PyBatfish $I_{\text{RP}}$ reachability, 2 fail $I_{\text{ISO}}$ isolation, and 2 fail parsing. Feeding error digests $\mathcal{E}_{k+1}$ back to \texttt{qwen3.8-27b} lifts certification to 65.91\% at $k=1$, 76.14\% at $k=2$, and 82.95\% (146/176) at $k=3$ (84.88\% on the 172 malicious alerts), averaging 1.0205 repair iterations. Mean collateral blast radius drops from 5.68\% to 4.55\% overall (-20.0\% relative) and from 4.65\% to 3.49\% on malicious alerts (-25.0\% relative). Of the 30 uncertified records, 29 are explicitly blocked by Batfish before deployment, while one Stream~1 benign-TE false positive passes syntax checks at $k=1$ but fails ground-truth certification.
+On the 176-incident sweep (Fig.~\ref{fig:repair_blast_radius}), first-shot synthesis ($k=0$) passes $\mathrm{L1+L2}$ verification on only 22.16\% (39/176) of incidents; 124 initial failures are caught by $\mathrm{L1}$ (e.g., omitted \texttt{then} tokens or unbalanced \texttt{end-set} blocks), 9 violate PyBatfish $I_{\text{RP}}$ reachability, 2 fail $I_{\text{ISO}}$ isolation, and 2 fail parsing. Feeding error digests $\mathcal{E}_{k+1}$ back to \texttt{qwen3.8-27b} lifts certification to 65.91\% at $k=1$, 76.14\% at $k=2$, and 82.95\% (146/176) at $k=3$ (84.88\% on the 172 malicious alerts), averaging 1.0205 repair iterations. Mean collateral blast radius drops from 5.68\% to 4.55\% overall (-20.0\% relative) and from 4.65\% to 3.49\% on malicious alerts (-25.0\% relative). Of the 30 uncertified records, 29 are explicitly blocked by Batfish before deployment, while one gated benign-TE false positive passes syntax checks at $k=1$ but fails ground-truth certification. Across all 176 awakened incidents, the closed-loop sweep consumed 3,043,109 total tokens (1,527,296 prompt + 1,515,812 completion; 528 tool calls) at 183.49\,s mean latency per incident, while the 56 suppressed benign events incurred zero LLM tokens.
 
-\begin{figure*}[t]
-\centering
-\includegraphics[width=0.85\textwidth]{figures/fig5_batfish_tier_pareto.pdf}
-\caption{Dual-tier Batfish verifier benchmark ($n=48$ cases across IOS-XR and JunOS). (a) Latency vs.\ soundness Pareto frontier. (b) Defect catch rate by category.}
-\label{fig:batfish_tier}
-\end{figure*}
-
-To evaluate why static linting cannot replace a digital twin, we benchmarked 48 curated policies across IOS-XR and JunOS (Fig.~\ref{fig:batfish_tier} and Table~\ref{tab:batfish_tier}). While $\mathrm{L1}$ runs in 4.44\,ms mean latency, it catches only 58.33\% of subtle semantic defects and 83.33\% of loop-inducing policies (85.42\% accuracy). Live PyBatfish ($\mathrm{L2}$) achieves 100.0\% accuracy at 801.99\,ms mean latency. Cascading $\mathrm{L1+L2}$ preserves 100.0\% soundness while pruning 25.0\% of malformed candidates at $\mathrm{L1}$, reducing mean verification latency by 26.8\% to 587.43\,ms.
+To evaluate why static linting cannot replace a digital twin, we benchmarked 48 curated policies across IOS-XR and JunOS (Table~\ref{tab:batfish_tier}). While $\mathrm{L1}$ runs in 4.44\,ms mean latency, it catches only 58.33\% of subtle semantic defects and 83.33\% of loop-inducing policies (85.42\% accuracy). Live PyBatfish ($\mathrm{L2}$) achieves 100.0\% defect-detection accuracy at 801.99\,ms mean latency. Cascading $\mathrm{L1+L2}$ preserves 100.0\% benchmark accuracy while pruning 25.0\% of malformed candidates at $\mathrm{L1}$, reducing mean verification latency by 26.8\% to 587.43\,ms.
 
 \begin{table}[t]
 \centering
@@ -251,23 +234,12 @@ To evaluate why static linting cannot replace a digital twin, we benchmarked 48 
 }
 \end{table}
 
-\subsection{Metered Token Isolation}
-
-\begin{figure*}[t]
-\centering
-\includegraphics[width=0.85\textwidth]{figures/fig3_token_pareto.pdf}
-\caption{Zero-token gating efficiency under metered \texttt{qwen3.8-27b} inference. (a) Log-scale conformal significance sweep $\alpha$. (b) Per-incident token distribution across repair depth ($n=176$).}
-\label{fig:token_pareto}
-\end{figure*}
-
-Across the 176 awakened incidents, the metered \texttt{qwen3.8-27b} sweep consumed 3,043,109 total tokens (1,527,296 prompt + 1,515,812 completion; 528 tool calls) at 183.49\,s mean latency per incident. As shown in Fig.~\ref{fig:token_pareto}, suppressing 56 of 60 benign events upstream saves 24.14\% of metered tokens (3,043,109 vs.\ 4,011,370 continuous) and 24.14\% of tool calls (528 vs.\ 696). On production BGP streams dominated by benign churn, these savings scale proportionally higher.
-
 \subsection{Live Containerlab and FRRouting Data-Plane Sweep}\label{sec:dataplane}
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=0.84\textwidth]{figures/fig6_dataplane_sweep.pdf}
-\caption{Containerlab v0.83.0 + FRRouting 8.4 data-plane sweep ($n=147$ Batfish-certified policies, $145$ converged). (a) Per-class kernel FIB withdrawal latency. (b) Aggregate withdrawal latency distribution.}
+\includegraphics[width=0.74\textwidth]{figures/fig6_dataplane_sweep.pdf}
+\caption{Containerlab v0.83.0 + FRRouting 8.4 data-plane sweep (147 Batfish-certified policies; 145 converged, 2 timeouts). (a) Per-class kernel FIB withdrawal latency. (b) Aggregate withdrawal latency distribution.}
 \label{fig:dataplane_sweep}
 \end{figure*}
 
@@ -284,7 +256,7 @@ Subprefix Hijack & 50 / 0 & 100.0\% (50/50) & 100.0\% & 100.0\% & 385.12 & 394.4
 Exact-Prefix Hijack & 39 / 1 & 100.0\% (39/39) & 100.0\% & 100.0\% & 384.87 & 399.36 \\
 Route Leak & 30 / 20 & 93.33\% (28/30) & 100.0\% & 100.0\% & 383.85 & 392.46 \\
 AS-Path Poisoning & 27 / 5 & 100.0\% (27/27) & 100.0\% & 100.0\% & 386.18 & 395.87 \\
-Benign TE (FP) & 1 / 3 & 100.0\% (1/1) & 100.0\% & 100.0\% & 379.12 & 379.12 \\
+Benign TE (Misclass.\ FP) & 1 / 3 & 100.0\% (1/1) & 100.0\% & 100.0\% & 379.12 & 379.12 \\
 \midrule
 \textbf{Overall Evaluated} & \textbf{147 / 29} & \textbf{98.64\%} (145/147) & \textbf{100.0\%} & \textbf{100.0\%} & \textbf{384.96} & \textbf{394.17} \\
 \bottomrule
@@ -292,34 +264,21 @@ Benign TE (FP) & 1 / 3 & 100.0\% (1/1) & 100.0\% & 100.0\% & 379.12 & 379.12 \\
 }
 \end{table}
 
-To verify whether Batfish-certified policies hold under real eBGP path selection and Linux kernel Forwarding Information Base (FIB) convergence, we transpiled all 147 Batfish-certified IOS-XR policies (withholding the 29 uncertified candidates) into FRRouting 8.4 \texttt{route-map} rules on a 5-node Containerlab v0.83.0 veth topology (\texttt{router-ee} AS65001, dual upstreams \texttt{ISP1} AS65010 and \texttt{ISP2} AS65020, \texttt{router-peer} AS65100, and \texttt{router-rogue} AS65999). As shown in Fig.~\ref{fig:dataplane_sweep} and Table~\ref{tab:dataplane}, 145 of 147 trials (98.64\%) purged the rogue route from both the FRR BGP RIB and Linux kernel FIB within 384.96\,ms mean latency (394.17\,ms $p_{95}$), while preserving 100.0\% of clean sibling routes, on-net customer subnets, and eBGP sessions with zero carrier flaps.
+To verify whether Batfish-certified policies hold under real eBGP path selection and Linux kernel Forwarding Information Base (FIB) convergence, we transpiled all 147 Batfish-certified IOS-XR policies (withholding the 29 uncertified candidates) into FRRouting 8.4 \texttt{route-map} rules on a 5-node Containerlab v0.83.0 veth topology (\texttt{router-ee} AS65001, dual upstreams \texttt{ISP1} AS65010 and \texttt{ISP2} AS65020, \texttt{router-peer} AS65100, and \texttt{router-rogue} AS65999). The 147 evaluated policies comprise 146 ground-truth-certified malicious incidents plus 1 misclassified benign-TE incident (\texttt{routellm-230}), whose generated filter nonetheless passed \texttt{L1+L2} Batfish structural verification and was therefore evaluated like any certified candidate. As shown in Fig.~\ref{fig:dataplane_sweep} and Table~\ref{tab:dataplane}, 145 of the 147 trials (98.64\%) purged the rogue route from both the FRR BGP RIB and the Linux kernel FIB; the reported 384.96\,ms is the mean withdrawal latency over these 145 converged trials (394.17\,ms $p_{95}$), while the remaining two \texttt{route\_leak} trials (\texttt{routellm-100} and \texttt{routellm-111}) time out at the $\sim$6.2\,s FIB polling deadline, which lifts the all-147 mean to 464.02\,ms. All 147 trials preserved 100.0\% of clean sibling routes, on-net customer subnets, and eBGP sessions with zero carrier flaps.
 
-On historical Telekom Malaysia anchor \texttt{routellm-092}, the agent's initial $k=0$ policy blackholed all five legitimate test prefixes in PyBatfish (100.0\% blast radius); guided by verification digests, it synthesized the minimal conjunctive guard in Listing~\ref{lst:cot} at $k=2$, certifying at 0.0\% blast radius and withdrawing the leak in live FRR in 389.47\,ms. Conversely, the only two data-plane failures occurred on \texttt{route\_leak} incidents \texttt{routellm-111} and \texttt{routellm-100}, where the LLM emitted start-anchored regexes (\texttt{\^{}...\$}). Although those passed single-hop PyBatfish probes, upstream eBGP transit prepending in live multi-hop FRR defeated the leading \texttt{\^{}} anchor, highlighting the need to augment control-plane twins with synthetic transit prepending.
-
-\begin{lstlisting}[float=t,caption={Repaired IOS-XR RPL policy on \texttt{routellm-092} ($k=2$, Batfish-certified, 389.47\,ms FRR withdrawal).},label={lst:cot}]
-prefix-set PS-GUARD-LEAK-092
-  131.107.0.0/16
-end-set
-as-path-set AS-GUARD-LEAK-092
-  ios-regex '.*_52468_271929_12956_8075.*'
-end-set
-route-policy RP-GUARD-LEAK-092
-  if destination in PS-GUARD-LEAK-092 and as-path in AS-GUARD-LEAK-092 then
-    drop
-  else
-    pass
-  endif
-end-policy
-\end{lstlisting}
+On the \texttt{routellm-092} anchor---a reconstruction of the June 2015 Telekom Malaysia (AS4788) global route leak, in which the leaked prefix 131.107.0.0/16 retains its recorded origin AS8075 at the AS-PATH tail---the agent's initial $k=0$ policy blackholed all five legitimate test prefixes in PyBatfish (100.0\% blast radius); guided by verification digests, it synthesized a minimal conjunctive guard at $k=2$ matching prefix \texttt{131.107.0.0/16} and AS-PATH regex \texttt{.*\_52468\_271929\_12956\_8075.*} (keying on the recorded origin AS8075, not on the historical leaker AS4788), certifying at 0.0\% blast radius and withdrawing the leak in live FRR in 389.47\,ms. Conversely, the only two data-plane failures occurred on \texttt{route\_leak} incidents \texttt{routellm-111} and \texttt{routellm-100}, where the LLM emitted start-anchored regexes (\texttt{\^{}...\$}). Although those passed single-hop PyBatfish probes, upstream eBGP transit prepending in live multi-hop FRR defeated the leading \texttt{\^{}} anchor, highlighting the need to augment control-plane twins with synthetic transit prepending.
 
 \section{Related Work}
 
-Recent BGP detectors replace hand-engineered heuristics with behavioral role embeddings~\cite{beam2024usenix}, contrastive foundation encoders~\cite{zhao2025bgpshield}, graph attention autoencoders~\cite{wang2026largescale,wu2025glbad}, topology models~\cite{latif2025topology}, uncertainty-quantified fusion~\cite{wu2026cloudtrie}, and BGP-semantic LLMs~\cite{routellm2026}. In parallel, NetLLM~\cite{wu2024netllm}, Tele-LLMs~\cite{maatouk2026telellm}, RCACopilot~\cite{shan2025rcacopilot}, and NIKA~\cite{nika2025conext} adapt LLMs for network diagnosis. Unlike these open-loop systems, RouteAegis enforces zero-token conformal gating and pre-commit verification.
+Recent BGP monitoring systems~\cite{beam2024usenix,zhao2025bgpshield,routellm2026} and network LLM copilots---including NetLLM~\cite{wu2024netllm}, Tele-LLMs~\cite{maatouk2026telellm}, RCACopilot~\cite{shan2025rcacopilot}, and NIKA~\cite{nika2025conext}---focus on anomaly flagging or open-loop diagnosis, leaving mitigation authoring to human operators. Unlike these open-loop systems, RouteAegis operates downstream of an event-gating boundary and enforces grounded attribution plus pre-commit verification.
 
-In configuration verification, Ciri~\cite{ciri2025icse} evaluates zero/few-shot LLM validation and identifies limitations on multi-variable dependency constraints, while INTA~\cite{wei2025inta} iterates against vendor compilers for syntactic translation without verifying data-plane invariants. Network Digital Twins~\cite{almasan2022ndt}, Batfish~\cite{fogel2015batfish,brown2023batfish}, and Cornetto~\cite{protogeros2026cornetto} formalize control-plane checking. RouteAegis unifies conformal event gating, authoritative registry grounding, non-vacuous two-tier PyBatfish verification, and live FRR emulation into a single closed loop.
+In configuration verification, Ciri~\cite{ciri2025icse} evaluates zero/few-shot LLM validation and identifies limitations on multi-variable dependency constraints, while INTA~\cite{wei2025inta} iterates against vendor compilers for syntactic translation without verifying data-plane invariants. Network Digital Twins~\cite{almasan2022ndt}, Batfish~\cite{fogel2015batfish,brown2023batfish}, and Cornetto~\cite{protogeros2026cornetto} formalize control-plane checking. RouteAegis unifies event-gated invocation, registry grounding, non-vacuous two-tier PyBatfish verification, and live FRR emulation into a single closed loop.
+
+\paragraph*{Limitations}
+Our evaluation carries three constraints: (1) we evaluate on a 232-incident topology-grounded reconstruction rather than raw mailing-list logs; (2) tools read offline snapshots for repeatability; and (3) end-to-end LLM and Containerlab sweeps target Cisco IOS-XR and single-hop Batfish probes, leaving multi-hop prepending (\texttt{routellm-100/111}) and live JunOS sweeps to future work.
 
 \section{Conclusion}
-RouteAegis demonstrates that event-gated, tool-grounded LLM agents paired with two-tier digital-twin verification can safely automate BGP incident triage and mitigation. Across 232 RouteLLM incidents served locally on \texttt{qwen3.8-27b}, zero-token conformal gating saves 24.14\% of metered tokens, deterministic tool grounding achieves 94.32\% attribution accuracy (+60.0\,pp causal gain), bounded self-repair ($K \le 3$) lifts PyBatfish certification from 22.16\% to 82.95\% while cutting collateral blast radius by 20.0\%--25.0\%, $\mathrm{L1+L2}$ cascading achieves 100.0\% soundness at 26.8\% lower latency, and 145/147 Batfish-certified policies withdraw rogue routes in 384.96\,ms inside Containerlab + FRRouting 8.4 with 100.0\% sibling and customer preservation. Future work will extend Batfish probes with synthetic upstream transit prepending to eliminate multi-hop regex anchoring escapes.
+RouteAegis demonstrates that event-triggered, tool-grounded LLM agents paired with two-tier digital-twin verification safely automate BGP triage and remediation. Across the 232-incident benchmark on \texttt{qwen3.8-27b}, snapshot grounding achieves 94.32\% attribution accuracy (+60.0\,pp over telemetry-only prompting), bounded self-repair ($K \le 3$) lifts IOS-XR PyBatfish certification from 22.16\% to 82.95\% (-25.0\% malicious blast), $\mathrm{L1+L2}$ attains 100.0\% 48-case verifier accuracy at 26.8\% lower latency, and 145/147 policies purge rogue routes in 384.96\,ms inside Containerlab + FRR 8.4 with 100.0\% customer preservation.
 
 \balance
 \begingroup

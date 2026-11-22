@@ -104,11 +104,10 @@ When requirements, documentation, or architectural decisions appear to conflict,
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-> [!CAUTION]
-> ### ⚠️ STRICT EXCLUSION: UNVERIFIED PROTOTYPES ARE QUARANTINED
-> The `.scratch/` directory contains throwaway experiments and exploratory notebooks constructed **solely** for idea exploration and initial demonstrations.
-> **AGENTS MUST NEVER READ, PARSE, OR DERIVE PRODUCTION CODE/INSPIRATION FROM `.scratch/`.**
-> All active research implementations reside exclusively in `core/`, `cnet_engine/`, and `agentic_triage/`, with tests co-located under `tests/`.
+> [!NOTE]
+> ### Scratch Workspace (`.scratch/`)
+> The `.scratch/` directory is reserved for throwaway scripts, quick experiments, and temporary scratch work.
+> Production implementations and test suites belong exclusively in `core/`, `cnet_engine/`, `agentic_triage/`, and `tests/`, not in `.scratch/`.
 
 ---
 
@@ -208,18 +207,8 @@ Tests must actively attempt to invalidate and break implementations, not merely 
 
 ## 7. Documentation Integrity: The "As-Is" Principle
 
-1. **Executable Specifications, Not Stories**:
-   - Documentation in `docs/` must represent an **"as-is" executable specification** of the active codebase and verifiable artifacts.
-   - Historical diaries, retrospectives of discarded prototypes (e.g., contents of `.scratch/`), and conversational narratives are forbidden.
-2. **Separation of Concerns**:
-   - Architectural Decision Records (ADRs) with mathematical justifications (conformal calibration math, FDR control, the Batfish invariant predicate $\mathcal{V}$, the self-repair budget) reside in the project design/specification document.
-   - Iteration tracking and task state reside **exclusively in GitHub Issues**.
-3. **Atomic Institutional Synchronization**:
-   Deliverables under `docs/` must be synchronized atomically with the functional commits they describe:
-   - **`srs.md`** (or equivalent): Software Requirements Specification — prioritized FRs/NFRs with measurable thresholds (FDR $\le \alpha$, macro-F1 > 90% attribution, repair convergence by $K \le 3$, token-efficiency RQ4).
-   - **`sds.md`** (or equivalent): Software Design Specification — the two-stream architecture, the zero-token `AlertEnvelope` boundary, the Batfish reflection loop, sequence diagrams, and failure handling.
-   - **`traceability.md`**: Requirements-to-code traceability matrix across `cnet_engine/`, `agentic_triage/`, and `core/`.
-   - **`deployment.md`**: Deployment topology and the **External Tool / API / GenAI Disclosure** register — mandatory disclosure of all third-party OSS (`torch`, `pybatfish`, `sentence-transformers`, …) and live external network APIs (Cloudflare/RIPE RPKI GraphQL, PeeringDB REST, RIPEstat/RouteViews looking glass), plus any GenAI/LLM provider usage.
-   - **`ai-usage-log.md`**: Disclosure sheet of all GenAI/AI tooling used during development, per institutional Form-13-equivalent requirements.
-4. **Proposal Fidelity**:
-   The LaTeX proposals in `docs/proposals/` are the committed definitions of scope. Any material change to an RQ, objective, method, or metric must be reflected **atomically** in the corresponding `.tex`, the shared `references.bib`, and the affected ADR — never silently in code alone.
+1. **Present-State Specifications, Not Stories**:
+   - Documentation in `docs/` must reflect the active codebase as-is.
+   - Historical diaries, retrospectives of discarded prototypes or throwaway `.scratch/` scripts, and conversational narratives are forbidden.
+2. **Proposal & Paper Fidelity**:
+   - The LaTeX proposals in `docs/proposals/` and manuscripts in `papers/` are the committed definitions of scope. Any material change to an RQ, objective, method, or metric must be reflected in the corresponding `.tex` and shared `references.bib` — never silently in code alone.

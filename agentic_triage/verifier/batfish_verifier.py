@@ -180,6 +180,51 @@ def _splice_iosxr_guard(
     return merged_text[: m.start()] + wrapped + merged_text[m.end() :]
 
 
+def _junos_spliced_import_policies(
+    merged_text: str,
+    guard_names: list[str],
+) -> list[str]:
+    """Return the synthesized ``~BGP_PEER_IMPORT_POLICY:default:<ip>/32~`` names
+    for every neighbor whose ``import`` chain was spliced with any of
+    ``guard_names`` (a JunOS guard policy prepended ahead of the baseline
+    ``IMPORT-*`` statement). The order follows the ``protocols`` block
+    (Transit group before Peers before Customers in the tier-2 transit
+    fixture), so callers prepend the primary victim anchor to keep
+    trace-excerpt ordering stable. Returns an empty list when the candidate
+    carries no guard splice (the anchor-only fallback is the caller's job).
+    """
+    prot_span = _find_top_level_block(merged_text, "protocols")
+    if prot_span is None:
+        return []
+    prot_body = merged_text[prot_span[1] : prot_span[2] - 1]
+    # Iterate neighbor blocks with brace-balancing (a neighbor block may nest
+    # ``bgp { ... }`` under ``protocols { ... }``); a neighbor is spliced when
+    # its ``import`` list contains any of ``guard_names``.
+    out: list[str] = []
+    for m in re.finditer(r"^\s*neighbor\s+([\d.]+)\s*\{", prot_body, re.MULTILINE):
+        depth = 1
+        pos = m.end()
+        while pos < len(prot_body) and depth:
+            ch = prot_body[pos]
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+            pos += 1
+        body = prot_body[m.end() : pos - 1]
+        imp = re.search(r"\bimport\s+(.*?)\s*;", body)
+        if not imp:
+            continue
+        raw = imp.group(1).replace("[", " ").replace("]", " ")
+        toks = raw.split()
+        if any(g in toks for g in guard_names):
+            ip = m.group(1)
+            pname = f"~BGP_PEER_IMPORT_POLICY:default:{ip}/32~"
+            if pname not in out:
+                out.append(pname)
+    return out
+
+
 class ConfigSyntaxError(ValueError):
     """Raised when a configuration (or candidate delta) is syntactically invalid."""
 
@@ -1856,6 +1901,11 @@ class BatfishDigitalTwinVerifier:
                 )
             )
             entries_for_pol = by_policy.get(active_pol, [])
+            # Rogue isolation is verified on the primary victim ingress anchor
+            # only (``active_pol`` above). The guard effect on the other
+            # spliced neighbors is neighbor-inconsistent (e.g. the rogue may be
+            # PERMIT on a second Transit neighbor while DENY on the anchor),
+            # so widening the rogue check past the anchor would be unsound.
             rogue_rows = [
                 r for r in entries_for_pol if r[0] == rogue_prefix and r[1] == rogue_tup
             ]
@@ -1871,16 +1921,47 @@ class BatfishDigitalTwinVerifier:
             ):
                 rogue_isolated = False
 
+            # Guard policy names defined by the candidate (excluding the
+            # baseline import/export policies) — these are what the merger
+            # prepends into a neighbor's ``import`` list when it splices a
+            # guard ahead of the baseline ``IMPORT-*`` statement.
+            new_guards = [
+                p
+                for p in merge_meta.candidate_policies
+                if p not in _BASELINE_INBOUND_POLICIES["juniper_junos"]
+                and p not in _BASELINE_OUTBOUND_POLICIES["juniper_junos"]
+            ]
+            # Collateral blackholing is checked across every neighbor whose
+            # import chain the guard spliced, not just the anchor. Batfish
+            # evaluates the per-neighbor import chain as synthesized
+            # ``~BGP_PEER_IMPORT_POLICY:default:<ip>/32~`` policies, so a broad
+            # guard that still permits the on-net prefixes on the anchor can
+            # blackhole legitimate routes on a second Transit or Peers neighbor
+            # that an anchor-only check misses. The anchor (``active_pol``)
+            # stays first to keep trace-excerpt ordering stable; non-spliced
+            # neighbors (Customers) are excluded because the guard is not in
+            # their import chain.
+            spliced_neighbor_pols = [
+                p for p in _junos_spliced_import_policies(merged, new_guards)
+                if p in by_policy
+            ]
+            collateral_pols = [
+                active_pol
+            ] + [p for p in spliced_neighbor_pols if p != active_pol]
             for check_pfx, check_ap, label_str, _blocked_vg in legit_checks:
-                legit_rows = [
-                    r for r in entries_for_pol if r[0] == check_pfx and r[1] == check_ap
-                ]
-                if not legit_rows or any(r[2] == "DENY" for r in legit_rows):
-                    broken.append(label_str)
-                    if legit_rows and legit_rows[0][3]:
-                        extra_notes.append(
-                            f"Blackholed {label_str}: {legit_rows[0][3]}"
-                        )
+                for pol_name in collateral_pols:
+                    legit_rows = [
+                        r
+                        for r in by_policy.get(pol_name, [])
+                        if r[0] == check_pfx and r[1] == check_ap
+                    ]
+                    if not legit_rows or any(r[2] == "DENY" for r in legit_rows):
+                        broken.append(label_str)
+                        if legit_rows and legit_rows[0][3]:
+                            extra_notes.append(
+                                f"Blackholed {label_str}: {legit_rows[0][3]}"
+                            )
+                        break
 
             # Also check standalone candidate policy if it does not use `then next policy;`
             if merge_meta.candidate_policies:

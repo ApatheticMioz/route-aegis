@@ -87,7 +87,7 @@ Output strictly one JSON object matching:
 NO_TOOL_PROMPT = """You are RouteAegis, an autonomous BGP anomaly classifier operating strictly on raw telemetry.
 
 You do NOT have access to external RPKI, PeeringDB, or Looking-Glass lookup results in this mode.
-Infer the most likely root cause solely from the fields present inside the AlertEnvelope JSON (target_prefix, suspect_as, anomaly_score, conformal_p_value, severity, raw_features, and any AS-PATH / collector telemetry attributes).
+Infer the most likely root cause solely from the fields present inside the AlertEnvelope JSON (target_prefix, announced_origin_as, as_path, collector, raw_anomaly_score, conformal_p_value, fdr_threshold, timestamp, and the is_alert gate flag).
 Do not invent unobserved external ROA or PeeringDB records; state explicitly what telemetry signals support the label and keep confidence calibrated to telemetry ambiguity.
 
 Classify into exactly one of:
