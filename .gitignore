@@ -75,8 +75,16 @@ snapshots/temp/
 .env
 .env.local
 
-# IDE & OS
+# IDE, OS & Office Lock Files
 .vscode/
 .idea/
 .agents/
 skills-lock.json
+~$*
+.DS_Store
+Thumbs.db
+
+# Local Course Rubrics, Templates & Root Submission Exports
+Phase_04_-_Research_Paper_Writing.pdf
+Springer_Nature_LaTeX_Template.zip
+i232523_i232577_CNET_Phase4_Paper.pdf
