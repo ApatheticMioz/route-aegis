@@ -282,8 +282,8 @@ The sharpest external-validity gap is our single-hop Batfish probe model. As \te
 \section{Conclusion}
 Event-triggered, registry-grounded LLM agents can automate BGP remediation safely only when paired with deterministic digital-twin verification. Unverified first-shot synthesis is far too fragile for live control planes (22.16\% certification at $k=0$). Structured verifier digests---not prompt wording alone---drive most of the gain in safe policy convergence and blast-radius control. Our ablations also show that attribution and control-plane safety partially decouple: even when external registry tools are removed and classification collapses, PyBatfish still blocks unsafe filters. Yet single-hop probes miss multi-hop eBGP transit prepending (\texttt{routellm-100}, \texttt{routellm-111}). Adding synthetic transit-prepending probes to the twin, alongside live JunOS sweeps and online registry calls, is the next concrete step toward production deployment.
 
-\section*{Acknowledgment}
-During manuscript preparation, generative AI assistance was used for language editing, prose refinement, and formatting checks. All system design, experimental implementation, measurements, and verification were conducted by the authors, who reviewed and take full responsibility for the final text.
+\section*{Use of AI Disclosure}
+During manuscript preparation, generative AI tools (Google Gemini and Claude) were used for language editing, prose refinement, and formatting checks across the manuscript. All system design, experimental implementation, measurements, and verification were conducted by the authors, who reviewed and take full responsibility for the final text.
 
 \balance
 \begingroup
