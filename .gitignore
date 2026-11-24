@@ -66,6 +66,9 @@ benchmarks/data/*.mrt
 scratch/
 page-*.png
 *.png
+!artifacts/**/*.png
+!artifacts/**/*.pdf
+!artifacts/**/*.svg
 
 # Batfish Snapshot and Run Caches
 .batfish_cache/

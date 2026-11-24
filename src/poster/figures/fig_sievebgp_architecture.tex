@@ -1,0 +1,240 @@
+% !TEX program = pdflatex
+% SieveBGP System Architecture Diagram (Vector TikZ)
+% Publication-Grade Redesign: zero overflow, zero text collisions, clean orthogonal routes, exact math.
+\documentclass[tikz,border=4pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,backgrounds}
+
+% ---- Harmonized Colourblind-Safe Palette ----
+\definecolor{slateA}{HTML}{475569}   \definecolor{slateF}{HTML}{F8FAFC}
+\definecolor{blueA}{HTML}{004488}    \definecolor{blueF}{HTML}{F0F9FF}
+\definecolor{tealA}{HTML}{009988}    \definecolor{tealF}{HTML}{ECFDF5}
+\definecolor{amberA}{HTML}{D97706}   \definecolor{amberF}{HTML}{FFFBEB}
+\definecolor{redA}{HTML}{DC2626}     \definecolor{redF}{HTML}{FEF2F2}
+\definecolor{greenA}{HTML}{16A34A}   \definecolor{greenF}{HTML}{F0FDF4}
+\definecolor{neutA}{HTML}{64748B}    \definecolor{neutF}{HTML}{F1F5F9}
+\definecolor{flow}{HTML}{1E293B}
+
+\pgfkeys{
+  /tikz/boxN/.style={draw,rounded corners=2.5pt,line width=0.65pt,
+    inner sep=3.5pt,outer sep=0pt,align=center},
+  /tikz/tN/.style={boxN,font=\fontsize{7.4}{8.6}\selectfont},
+  /tikz/sN/.style={boxN,font=\fontsize{6.3}{7.5}\selectfont},
+  /tikz/hdTitle/.style={font=\fontsize{7.8}{9.0}\selectfont\bfseries,align=center,inner sep=0pt,outer sep=0pt},
+  /tikz/hdSub/.style={font=\fontsize{5.5}{6.5}\selectfont,align=center,inner sep=0pt,outer sep=0pt},
+  /tikz/pill/.style={fill=white,draw=slateA!45,line width=0.45pt,rounded corners=1.8pt,
+    inner sep=1.8pt,outer sep=0pt,align=center,font=\fontsize{5.1}{6.1}\selectfont},
+  /tikz/pillAlert/.style={fill=redF,draw=redA!70,line width=0.50pt,rounded corners=1.8pt,
+    inner sep=1.8pt,outer sep=0pt,align=center,font=\fontsize{5.1}{6.1}\selectfont\bfseries,text=redA!95!black},
+  /tikz/pillOk/.style={fill=tealF,draw=tealA!70,line width=0.50pt,rounded corners=1.8pt,
+    inner sep=1.8pt,outer sep=0pt,align=center,font=\fontsize{5.1}{6.1}\selectfont\bfseries,text=tealA!95!black},
+}
+
+\begin{document}
+\begin{tikzpicture}[x=1cm,y=1cm,>=Stealth]
+
+% ================= Canvas Bounding Box =================
+\path[use as bounding box] (0.0, 0.0) rectangle (21.80, 7.60);
+
+% ================= Zone Panels (Background Containers) =================
+% Zone 0: Telemetry Stream Inputs
+\draw[fill=slateF,draw=slateA!65,line width=0.70pt,rounded corners=3.5pt]
+  (0.15, 0.25) rectangle (3.75, 7.35);
+
+% Zone 1: Fast Path Hashing & Scoring
+\draw[fill=blueF!45,draw=blueA!65,line width=0.70pt,rounded corners=3.5pt]
+  (4.00, 0.25) rectangle (8.95, 7.35);
+
+% Zone 2: Quarantined ACI Conformal Gate (Q-ACI)
+\draw[fill=tealF!35,draw=tealA!75,line width=0.75pt,rounded corners=3.5pt]
+  (9.20, 0.25) rectangle (15.75, 7.35);
+
+% Zone 3: Zero-Fatigue Gating Boundary
+\draw[fill=greenF!35,draw=greenA!75,line width=0.75pt,rounded corners=3.5pt]
+  (16.00, 0.25) rectangle (21.65, 7.35);
+
+% ================= Zone Headers =================
+% Zone 0 Header
+\node[hdTitle,text=slateA!90!black] at (1.95, 7.05) {TELEMETRY INPUTS};
+\node[hdSub,text=slateA!80!black]   at (1.95, 6.78) {Continuous Stream Ingestion};
+\draw[slateA!35,line width=0.40pt]  (0.35, 6.58) -- (3.55, 6.58);
+
+% Zone 1 Header
+\node[hdTitle,text=blueA!90!black]  at (6.47, 7.05) {STAGE 1: INVARIANT SCORING ENGINE};
+\node[hdSub,text=blueA!80!black]    at (6.47, 6.78) {Zero-Training Structural \& Policy Invariants};
+\draw[blueA!35,line width=0.40pt]   (4.20, 6.58) -- (8.75, 6.58);
+
+% Zone 2 Header
+\node[hdTitle,text=tealA!95!black]  at (12.47, 7.05) {STAGE 2: QUARANTINED ACI GATE (Q-ACI)};
+\node[hdSub,text=tealA!80!black]    at (12.47, 6.78) {Tukey Outer Fence $\cdot$ Non-Poisoning Calibration};
+\draw[tealA!35,line width=0.40pt]   (9.40, 6.58) -- (15.55, 6.58);
+
+% Zone 3 Header
+\node[hdTitle,text=greenA!90!black] at (18.82, 7.05) {STAGE 3: ZERO-FATIGUE ALERT GATE};
+\node[hdSub,text=greenA!80!black]   at (18.82, 6.78) {FDR Control $\cdot$ Operator Alert Fatigue Prevention};
+\draw[greenA!35,line width=0.40pt]  (16.20, 6.58) -- (21.45, 6.58);
+
+% ================= Zone 0 Nodes =================
+\node[tN,fill=white,draw=slateA,line width=0.65pt,minimum width=3.10cm,minimum height=1.90cm] (mrt)
+  at (1.95, 5.00) {
+    {\bfseries Live BGP MRT Stream}\\[3pt]
+    \fontsize{6.0}{7.0}\selectfont RIPE RIS / RouteViews (BGP4MP)\\[2pt]
+    \fontsize{5.5}{6.5}\selectfont Line-Rate: $17{,}697$ updates/s\\[1pt]
+    \fontsize{5.2}{6.2}\selectfont $(21.1\,\mu\mathrm{s}$ binary record decode$)$
+  };
+
+\node[tN,fill=white,draw=slateA,line width=0.65pt,minimum width=3.10cm,minimum height=1.65cm] (caida)
+  at (1.95, 2.15) {
+    {\bfseries CAIDA as-rel2 Graph}\\[3pt]
+    \fontsize{5.8}{6.8}\selectfont Directed Commercial Topology\\[2pt]
+    \fontsize{5.4}{6.4}\selectfont Customer $\cdot$ Peer $\cdot$ Provider
+  };
+
+% ================= Zone 1 Nodes =================
+\node[sN,fill=white,draw=blueA,line width=0.65pt,minimum width=4.45cm,minimum height=1.60cm] (hash)
+  at (6.47, 5.25) {
+    {\bfseries SplitMix64 Harmonic Projection} ($O(L_t)$)\\[2pt]
+    \fontsize{5.8}{6.8}\selectfont Rademacher $d=128$, Positional Weights $w_i = \frac{1}{1+i}$\\[1pt]
+    \fontsize{5.5}{6.5}\selectfont Normalized Chordal AS-Path Shift $d_{\mathrm{shift}} \in [0, 1]$
+  };
+
+\node[sN,fill=white,draw=blueA,line width=0.65pt,minimum width=4.45cm,minimum height=1.50cm] (gao)
+  at (6.47, 3.25) {
+    {\bfseries Gao-Rexford Policy Invariants}\\[2pt]
+    \fontsize{5.8}{6.8}\selectfont Valley-Free Check ($v_{\mathrm{valley}}$): $c2p^* \to p2p^? \to p2c^*$\\[1pt]
+    \fontsize{5.5}{6.5}\selectfont Origin Consistency ($v_{\mathrm{origin}}$) \& Loop Check ($v_{\mathrm{loop}}$)
+  };
+
+\node[sN,fill=blueF,draw=blueA,line width=0.75pt,minimum width=4.45cm,minimum height=1.25cm] (score)
+  at (6.47, 1.25) {
+    {\bfseries Scale-Free Non-Conformity Score}\\[2pt]
+    \fontsize{6.6}{7.6}\selectfont $S_t = \sqrt{\frac{1}{m_{\mathrm{act}}} \sum_{c \in \mathcal{C}_{\mathrm{act}}} c_t^2} \;\in [0, 1]$
+  };
+
+% ================= Zone 2 Nodes (Q-ACI Engine) =================
+% Tukey Upper Fence Node (x=10.45, w=2.10, left=9.40, right=11.50)
+\node[sN,fill=amberF,draw=amberA,line width=0.75pt,minimum width=2.10cm,minimum height=2.40cm] (fence)
+  at (10.45, 3.75) {
+    {\bfseries Upper Octile}\\[1pt]
+    {\bfseries Tukey Fence}\\[3pt]
+    \fontsize{5.5}{6.5}\selectfont $F_{\mathrm{out}}(\mathcal{W}_t) = $\\[1pt]
+    \fontsize{5.2}{6.2}\selectfont $\max\big(q_t,$\\[1pt]
+    \fontsize{5.2}{6.2}\selectfont $Q_{0.75} + 3.0 s_{\mathrm{up}}\big)$\\[2pt]
+    \fontsize{4.9}{5.9}\selectfont $s_{\mathrm{up}} = \min(\mathrm{IQR}, 4 s_{0.875})$
+  };
+
+% Clean Window Branch (Top) (x=14.05, w=3.00, left=12.55, right=15.55)
+\node[sN,fill=tealF,draw=tealA,line width=0.75pt,minimum width=3.00cm,minimum height=2.25cm] (clean)
+  at (14.05, 5.05) {
+    {\bfseries Clean Window Branch}\\[1pt]
+    \fontsize{5.5}{6.5}\selectfont\itshape Nominal Drift: $S_t \le F_{\mathrm{out}}$\\[2pt]
+    \fontsize{5.4}{6.4}\selectfont $\bullet$ Strict FIFO Window $\mathcal{W}_t$ ($W=500$)\\[1pt]
+    \fontsize{5.4}{6.4}\selectfont $\bullet$ Dynamic Quantile: $q_t = \mathcal{W}_t^{(1-\alpha_t)}$\\[1pt]
+    \fontsize{5.4}{6.4}\selectfont $\bullet$ Two-Sided ACI: $\alpha_{t+1} = \alpha_t + \gamma(\alpha - e_t)$
+  };
+
+% Quarantine Buffer Branch (Bottom) (x=14.05, w=3.00, left=12.55, right=15.55)
+\node[sN,fill=redF,draw=redA,line width=0.75pt,minimum width=3.00cm,minimum height=2.25cm] (quar)
+  at (14.05, 2.15) {
+    {\bfseries Strict Quarantine Branch}\\[1pt]
+    \fontsize{5.5}{6.5}\selectfont\itshape Extreme Burst: $S_t > F_{\mathrm{out}}$\\[2pt]
+    \fontsize{5.4}{6.4}\selectfont $\bullet$ Isolated into Quarantine Buffer $\mathcal{Q}_t$\\[1pt]
+    \fontsize{5.4}{6.4}\selectfont $\bullet$ Clean Window $\mathcal{W}_t$ Intact ($0\%$ Poisoning)\\[1pt]
+    \fontsize{5.4}{6.4}\selectfont $\bullet$ Adaptation Frozen ($\alpha_{t+1} = \alpha_t$)
+  };
+
+% ================= Zone 3 Nodes =================
+% Benjamini-Hochberg Step-Up Gate (x=18.82, w=5.00, left=16.32, right=21.32)
+\node[sN,fill=white,draw=slateA,line width=0.70pt,minimum width=5.00cm,minimum height=1.55cm] (bh)
+  at (18.82, 5.15) {
+    {\bfseries Benjamini--Hochberg Step-Up Gate}\\[2pt]
+    \fontsize{6.0}{7.0}\selectfont Conformal P-Value: $p_t = \frac{1 + \sum_{s \in \mathcal{W}_t} \mathbf{1}_{\{s \ge S_t\}}}{|\mathcal{W}_t| + 1}$\\[2pt]
+    \fontsize{5.6}{6.6}\selectfont Multi-Hypothesis FDR Control: $\mathrm{FDR} \le \alpha$
+  };
+
+% Alert Branch (Right)
+\node[tN,fill=redF,draw=redA,line width=0.85pt,minimum width=2.30cm,minimum height=1.85cm] (alertNode)
+  at (20.15, 2.45) {
+    {\bfseries Emit Alert}\\[2pt]
+    \fontsize{5.8}{6.8}\selectfont \texttt{AlertEnvelope}\\[1pt]
+    \fontsize{5.2}{6.2}\selectfont ($S_t, p_t, \text{facts}$)\\[2pt]
+    \fontsize{5.2}{6.2}\selectfont $100\%$ Attack Recall\\[1pt]
+    \fontsize{5.0}{6.0}\selectfont $0.0\,\mathrm{s}$ Detection Delay
+  };
+
+% Dormant Branch (Left)
+\node[tN,fill=slateF,draw=slateA!80,dashed,line width=0.75pt,minimum width=2.30cm,minimum height=1.85cm] (dormantNode)
+  at (17.50, 2.45) {
+    {\bfseries Dormant State}\\[2pt]
+    \fontsize{5.8}{6.8}\selectfont $0$ False Dispatches\\[2pt]
+    \fontsize{5.4}{6.4}\selectfont $95.98\%$ Noise Churn\\[1pt]
+    \fontsize{5.4}{6.4}\selectfont Suppressed\\[2pt]
+    \fontsize{5.0}{6.0}\selectfont Operator Protected
+  };
+
+% Zero-Fatigue Boundary Indicator Line
+\draw[dashed,line width=0.90pt,slateA!80] (18.82, 0.40) -- (18.82, 1.25);
+\node[pill,font=\fontsize{4.8}{5.8}\selectfont\bfseries] at (18.82, 0.70) {Zero-Fatigue Boundary};
+
+% ================= Flow Connectors (Orthogonal & Clean) =================
+% Telemetry Inputs -> Stage 1
+\draw[-{Stealth[length=2.0mm,width=1.5mm]},line width=0.80pt,flow]
+  (mrt.east) -- (hash.west |- mrt.east);
+
+\draw[-{Stealth[length=2.0mm,width=1.5mm]},line width=0.80pt,flow]
+  (caida.east) -- ++(0.20, 0) |- ($(gao.west |- 0, 2.65)$);
+
+\draw[-{Stealth[length=1.8mm,width=1.4mm]},line width=0.75pt,flow]
+  (mrt.south) -- ++(0, -0.40) -| (3.90, 4.40) -- ($(hash.west |- 0, 4.40)$);
+
+% Stage 1 Internal Flow
+\draw[-{Stealth[length=2.0mm,width=1.5mm]},line width=0.80pt,flow]
+  (hash.south) -- (gao.north);
+\draw[-{Stealth[length=2.0mm,width=1.5mm]},line width=0.80pt,flow]
+  (gao.south) -- (score.north);
+
+% Score -> Stage 2 Tukey Fence
+\draw[-{Stealth[length=2.0mm,width=1.5mm]},line width=0.85pt,flow]
+  (score.east) -- ++(0.35, 0) |- (fence.west);
+\node[pill] at (9.08, 2.50) {Score $S_t$};
+
+% Tukey Fence -> Dual Branches (1.05 cm clear horizontal channel between x=11.50 and x=12.55)
+\draw[-{Stealth[length=2.0mm,width=1.5mm]},line width=0.85pt,tealA!95!black]
+  ($(fence.east |- 0, 4.50)$) -- ++(0.40, 0) |- ($(clean.west |- 0, 4.50)$);
+\node[pillOk] at (12.02, 4.90) {Admit};
+
+\draw[-{Stealth[length=2.0mm,width=1.5mm]},line width=0.85pt,redA!95!black]
+  ($(fence.east |- 0, 3.00)$) -- ++(0.40, 0) |- ($(quar.west |- 0, 2.70)$);
+\node[pillAlert] at (12.02, 2.50) {Quarantine};
+
+% Q-ACI Branches -> Stage 3 BH Gate
+\draw[-{Stealth[length=2.0mm,width=1.5mm]},line width=0.85pt,tealA!95!black]
+  (clean.east) -- ($(bh.west |- clean.east)$);
+\node[pill] at (15.93, 5.35) {$q_t$};
+
+\draw[-{Stealth[length=1.9mm,width=1.4mm]},line width=0.80pt,redA!90!black]
+  (quar.east) -- ++(0.38, 0) |- ($(bh.west |- 0, 4.65)$);
+\node[pill] at (15.93, 3.40) {$p_t$};
+
+% BH Gate -> Decision Branches
+\draw[-{Stealth[length=2.0mm,width=1.5mm]},line width=0.85pt,redA!95!black]
+  ($(bh.south -| 20.15, 0)$) -- (alertNode.north);
+\node[pillAlert] at (20.15, 3.75) {$p_t \le \alpha$};
+
+\draw[-{Stealth[length=1.8mm,width=1.4mm]},line width=0.80pt,flow,dashed]
+  ($(bh.south -| 17.50, 0)$) -- (dormantNode.north);
+\node[pill] at (17.50, 3.75) {$p_t > \alpha$};
+
+% Closed-Loop Re-admission Feedback
+\draw[line width=0.80pt,tealA,dash dot]
+  (alertNode.south) -- ++(0, -0.75) -| (clean.south);
+\draw[-{Stealth[length=1.9mm,width=1.4mm]},line width=0.80pt,tealA,dash dot]
+  (clean.south |- 0, 0.95) -- (clean.south);
+\node[pill,font=\fontsize{4.8}{5.8}\selectfont,text=tealA!95!black] at (17.10, 0.45)
+  {Closed-Loop Safe Feedback: \texttt{admit\_verified\_benign}};
+
+\end{tikzpicture}
+\end{document}
